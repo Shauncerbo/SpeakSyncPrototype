@@ -2,6 +2,7 @@ import '../services/speaking_pace.dart';
 import '../services/filler_analysis.dart';
 import '../services/script_comparison_service.dart';
 import '../services/measurement_coaching.dart';
+import '../services/performance_scoring.dart';
 
 class PracticeSession {
   const PracticeSession({
@@ -85,6 +86,27 @@ class PracticeSession {
 
   /// No validated overall, pace, or filler scoring policy exists yet.
   int? get validatedOverallScore => null;
+
+  /// Researcher-designed provisional scoring status. Numerical pace and filler
+  /// mappings remain unavailable until the pending Phase 4B choices are
+  /// explicitly approved, so this does not make legacy numbers valid.
+  PerformanceScoringSummary get performanceScoring =>
+      PerformanceScoring.evaluate(
+        pace: speakingPace,
+        fillers: fillerAnalysis,
+        sessionDuration: duration,
+        monitorPace: monitorPace,
+        monitorFillers: monitorFillers,
+        monitorPosture: monitorBodyLanguage,
+        monitorCameraFacing: monitorCameraAttention,
+        isDemo: isDemoSession,
+        posturePercentage: measuredPosturePercentage,
+        goodPostureSeconds: goodPostureSeconds,
+        validPostureSeconds: validPostureSeconds,
+        cameraFacingPercentage: measuredAttentionPercentage,
+        cameraFacingSeconds: cameraFacingSeconds,
+        validFaceMilliseconds: validFaceAnalysisMilliseconds,
+      );
 
   /// Head-facing time fraction only. Old numeric camera scores without face
   /// coverage provenance are legacy values, never new valid measurements.

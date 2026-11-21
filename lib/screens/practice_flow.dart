@@ -14,7 +14,6 @@ import '../models/practice_session.dart';
 import '../models/practice_settings.dart';
 import '../services/groq_transcription_service.dart';
 import '../services/filler_analysis.dart';
-import '../services/full_body_framing.dart';
 import '../services/live_filler_feedback_service.dart';
 import '../services/internet_connectivity_service.dart';
 import '../services/rehearsal_audio_recorder.dart';
@@ -24,7 +23,7 @@ import '../services/camera_framing.dart';
 import '../services/camera_framing_warning_controller.dart';
 import '../services/camera_framing_summary.dart';
 import '../widgets/live_feedback_overlay.dart';
-import '../widgets/pose_landmark_overlay.dart';
+import '../widgets/performance_scoring_panel.dart';
 import '../services/posture_analysis.dart';
 import '../services/face_attention.dart';
 import '../services/posture_landmarker_service.dart';
@@ -57,8 +56,6 @@ class _PracticeSetupScreenState extends State<PracticeSetupScreen> {
   String? _languageMode;
   String? _duration;
   bool _body = true;
-  bool _fullBodyFraming = false;
-  bool _showPoseSkeleton = false;
   bool _cameraAttention = true;
   bool _fillers = true;
   bool _pace = true;
@@ -135,8 +132,6 @@ class _PracticeSetupScreenState extends State<PracticeSetupScreen> {
       monitorFillers: _fillers,
       monitorPace: _pace,
       enableLiveFeedback: _live,
-      fullBodyFraming: _fullBodyFraming,
-      showPoseSkeleton: _showPoseSkeleton,
     );
     AppStateScope.of(context, listen: false).setCurrentSetup(settings);
     Navigator.of(
@@ -431,44 +426,8 @@ class _PracticeSetupScreenState extends State<PracticeSetupScreen> {
                             Icons.accessibility_new_rounded,
                           ),
                           value: _body,
-                          onChanged: (value) => setState(() {
-                            _body = value;
-                            if (!value) {
-                              _fullBodyFraming = false;
-                              _showPoseSkeleton = false;
-                            }
-                          }),
+                          onChanged: (value) => setState(() => _body = value),
                         ),
-                        if (_body) ...[
-                          const Divider(height: 1, indent: 16, endIndent: 16),
-                          SwitchListTile(
-                            key: const Key('full_body_framing'),
-                            title: const Text('Full-body framing'),
-                            subtitle: const Text(
-                              'Experimental · stand far enough to show head to feet',
-                            ),
-                            secondary: const Icon(Icons.accessibility_rounded),
-                            value: _fullBodyFraming,
-                            onChanged: (value) => setState(() {
-                              _fullBodyFraming = value;
-                              _showPoseSkeleton = value;
-                            }),
-                          ),
-                          if (_fullBodyFraming) ...[
-                            const Divider(height: 1, indent: 16, endIndent: 16),
-                            SwitchListTile(
-                              key: const Key('show_live_skeleton'),
-                              title: const Text('Show live skeleton'),
-                              subtitle: const Text(
-                                'Visual guide only · does not change posture scores',
-                              ),
-                              secondary: const Icon(Icons.hub_outlined),
-                              value: _showPoseSkeleton,
-                              onChanged: (value) =>
-                                  setState(() => _showPoseSkeleton = value),
-                            ),
-                          ],
-                        ],
                         const Divider(height: 1, indent: 16, endIndent: 16),
                         SwitchListTile(
                           key: const Key('camera_attention_monitoring'),
@@ -789,7 +748,6 @@ class _DeviceCheckScreenState extends State<DeviceCheckScreen> {
             if (setup.monitorFillers) 'Filler words',
             if (setup.monitorPace) 'Speaking pace',
             if (setup.monitorBodyLanguage) 'Posture',
-            if (setup.fullBodyFraming) 'Full-body framing (experimental)',
             if (setup.monitorCameraAttention) 'Head direction',
           ];
     return Scaffold(
@@ -882,11 +840,9 @@ class _DeviceCheckScreenState extends State<DeviceCheckScreen> {
                     padding: const EdgeInsets.all(16),
                     child: Column(
                       children: [
-                        _Instruction(
+                        const _Instruction(
                           icon: Icons.face_retouching_natural,
-                          text: setup?.fullBodyFraming == true
-                              ? 'Keep your complete body visible, head to feet'
-                              : 'Keep face and upper body visible',
+                          text: 'Keep face and upper body visible',
                         ),
                         const _Instruction(
                           icon: Icons.volume_down_outlined,
@@ -1017,7 +973,6 @@ double _cameraFrameWidth(BuildContext context) {
 
 class _ReadinessCard extends StatelessWidget {
   const _ReadinessCard({
-    required this.fullBodyFraming,
     required this.busy,
     required this.starting,
     required this.onReady,
@@ -1031,7 +986,6 @@ class _ReadinessCard extends StatelessWidget {
     required this.onOpenSettings,
   });
 
-  final bool fullBodyFraming;
   final bool busy;
   final bool starting;
   final VoidCallback onReady;
@@ -1072,11 +1026,9 @@ class _ReadinessCard extends StatelessWidget {
             ),
           ),
           const SizedBox(height: 10),
-          Text(
-            fullBodyFraming
-                ? 'Place the phone far enough away to show your complete body from head to feet. The skeleton starts after the countdown.'
-                : 'Keep your face and upper body in frame. Adjust your phone, lighting, and posture.',
-            style: const TextStyle(color: Color(0xFFBDD0E2), height: 1.5),
+          const Text(
+            'Keep your face and upper body in frame. Adjust your phone, lighting, and posture.',
+            style: TextStyle(color: Color(0xFFBDD0E2), height: 1.5),
           ),
           const SizedBox(height: 10),
           const Text(
@@ -1334,8 +1286,6 @@ class _RehearsalScreenState extends State<RehearsalScreen> {
   late final PostureLandmarker _postureLandmarker;
   late final PostureSessionTracker _postureTracker;
   late final CameraFramingTracker _cameraFramingTracker;
-  final FullBodyFramingAnalyzer _fullBodyFramingAnalyzer =
-      const FullBodyFramingAnalyzer();
   late final CameraFramingSummaryTracker _framingSummary;
   late final PostureWarningController _postureWarningController;
   final CameraFramingWarningController _framingWarningController =
@@ -1357,11 +1307,6 @@ class _RehearsalScreenState extends State<RehearsalScreen> {
   );
   final ValueNotifier<CameraFramingState> _cameraFramingStatus = ValueNotifier(
     CameraFramingState.unavailable,
-  );
-  final ValueNotifier<FullBodyFramingState> _fullBodyFramingStatus =
-      ValueNotifier(FullBodyFramingState.unavailable);
-  final ValueNotifier<PoseOverlayFrame?> _poseOverlayFrame = ValueNotifier(
-    null,
   );
   final ValueNotifier<PostureWarningType?> _postureWarning = ValueNotifier(
     null,
@@ -2114,8 +2059,6 @@ class _RehearsalScreenState extends State<RehearsalScreen> {
     _cameraFramingTracker.reset();
     _framingSummary.interrupt();
     _cameraFramingStatus.value = CameraFramingState.unavailable;
-    _fullBodyFramingStatus.value = FullBodyFramingState.unavailable;
-    _poseOverlayFrame.value = null;
     _framingWarningController.reset();
     _framingWarning.value = null;
     final controller = _cameraController;
@@ -2153,8 +2096,6 @@ class _RehearsalScreenState extends State<RehearsalScreen> {
     _postureFrameGate.reset();
     _postureDiagnostics.reset();
     _cameraFramingStatus.value = CameraFramingState.unavailable;
-    _fullBodyFramingStatus.value = FullBodyFramingState.unavailable;
-    _poseOverlayFrame.value = null;
     _postureWarning.value = null;
     _posture = 'Position yourself';
     _postureStatus.value = _posture;
@@ -2247,29 +2188,6 @@ class _RehearsalScreenState extends State<RehearsalScreen> {
       }
       if (!setup.monitorBodyLanguage) return;
       final landmarks = result.landmarks;
-      if (setup.fullBodyFraming) {
-        final fullBodyState = _fullBodyFramingAnalyzer.analyze(landmarks);
-        if (_fullBodyFramingStatus.value != fullBodyState) {
-          _fullBodyFramingStatus.value = fullBodyState;
-        }
-        _poseOverlayFrame.value =
-            setup.showPoseSkeleton &&
-                landmarks != null &&
-                result.inferenceWidth > 0 &&
-                result.inferenceHeight > 0
-            ? PoseOverlayFrame(
-                landmarks: landmarks,
-                imageWidth: result.inferenceWidth,
-                imageHeight: result.inferenceHeight,
-                mirrorHorizontally:
-                    controller.description.lensDirection ==
-                    CameraLensDirection.front,
-              )
-            : null;
-      } else {
-        _fullBodyFramingStatus.value = FullBodyFramingState.unavailable;
-        _poseOverlayFrame.value = null;
-      }
       final frameClassification = _postureTracker.analyzer
           .analyze(landmarks)
           .classification;
@@ -2297,23 +2215,14 @@ class _RehearsalScreenState extends State<RehearsalScreen> {
         _postureWarning.value = warningUpdate.warning;
       }
 
-      if (setup.fullBodyFraming) {
-        // The established camera-framing thresholds are upper-body specific.
-        // Do not mislabel or save them while experimental full-body framing is
-        // selected. Existing posture calculations above remain unchanged.
-        _cameraFramingStatus.value = CameraFramingState.unavailable;
-        _framingWarning.value = null;
-        _framingSummary.interrupt();
-      } else {
-        final framing = _cameraFramingTracker.update(landmarks).state;
-        _framingSummary.addFrame(framing, _postureClock.elapsed);
-        _framingWarning.value = _framingWarningController.update(
-          framing,
-          _postureClock.elapsed,
-        );
-        if (_cameraFramingStatus.value != framing) {
-          _cameraFramingStatus.value = framing;
-        }
+      final framing = _cameraFramingTracker.update(landmarks).state;
+      _framingSummary.addFrame(framing, _postureClock.elapsed);
+      _framingWarning.value = _framingWarningController.update(
+        framing,
+        _postureClock.elapsed,
+      );
+      if (_cameraFramingStatus.value != framing) {
+        _cameraFramingStatus.value = framing;
       }
     } catch (_) {
       // A dropped/invalid frame is not bad posture. Keep the rehearsal alive
@@ -2321,8 +2230,6 @@ class _RehearsalScreenState extends State<RehearsalScreen> {
       if (mounted && generation == _postureGeneration) _interruptFaceAnalysis();
       if (generation == _postureGeneration) {
         _framingSummary.interrupt();
-        _fullBodyFramingStatus.value = FullBodyFramingState.unavailable;
-        _poseOverlayFrame.value = null;
       }
     } finally {
       if (generation == _postureGeneration) _postureFrameGate.complete();
@@ -2779,8 +2686,6 @@ class _RehearsalScreenState extends State<RehearsalScreen> {
     await _cameraController?.dispose();
     _postureStatus.dispose();
     _cameraFramingStatus.dispose();
-    _fullBodyFramingStatus.dispose();
-    _poseOverlayFrame.dispose();
     _postureWarning.dispose();
     _framingWarning.dispose();
     _faceMissingWarning.dispose();
@@ -2891,22 +2796,6 @@ class _RehearsalScreenState extends State<RehearsalScreen> {
                                   cameraReady: _cameraReady,
                                   cameraEnabled: _cameraEnabled,
                                   cameraStatus: _cameraStatus,
-                                  poseOverlay:
-                                      setup.fullBodyFraming &&
-                                          setup.showPoseSkeleton &&
-                                          _hasStarted &&
-                                          _cameraEnabled
-                                      ? PoseLandmarkOverlay(
-                                          frames: _poseOverlayFrame,
-                                          minimumVisibility: .45,
-                                        )
-                                      : null,
-                                  fullBodyStatus:
-                                      setup.fullBodyFraming &&
-                                          _hasStarted &&
-                                          _cameraEnabled
-                                      ? _fullBodyFramingStatus
-                                      : null,
                                   recording:
                                       _hasStarted &&
                                       _recording &&
@@ -2971,7 +2860,6 @@ class _RehearsalScreenState extends State<RehearsalScreen> {
                       ),
                       if (!_hasStarted) ...[
                         _ReadinessCard(
-                          fullBodyFraming: setup.fullBodyFraming,
                           busy:
                               _starting ||
                               _checkingReadiness ||
@@ -3048,58 +2936,35 @@ class _RehearsalScreenState extends State<RehearsalScreen> {
                                 },
                               ),
                             ),
-                            if (setup.fullBodyFraming)
-                              ValueListenableBuilder<FullBodyFramingState>(
-                                valueListenable: _fullBodyFramingStatus,
-                                builder: (context, framing, child) =>
-                                    _LiveMetric(
-                                      key: const Key('full_body_metric'),
-                                      label: 'Full-Body Framing',
-                                      value: fullBodyFramingLabel(framing),
-                                      icon: Icons.accessibility_rounded,
-                                      good:
-                                          framing ==
-                                          FullBodyFramingState.detected,
-                                      enabled:
-                                          framing !=
-                                          FullBodyFramingState.unavailable,
-                                      progress: null,
-                                      description:
-                                          'Experimental visibility guide only',
-                                    ),
-                              )
-                            else
-                              ValueListenableBuilder<CameraFramingState>(
-                                valueListenable: _cameraFramingStatus,
-                                builder: (context, framing, child) =>
-                                    _LiveMetric(
-                                      key: const Key('camera_position_metric'),
-                                      label: 'Camera Position',
-                                      value: setup.monitorBodyLanguage
-                                          ? cameraFramingLabel(framing)
-                                          : 'Off',
-                                      icon: Icons.fit_screen_rounded,
-                                      good:
-                                          framing == CameraFramingState.proper,
-                                      enabled: setup.monitorBodyLanguage,
-                                      progress: switch (framing) {
-                                        CameraFramingState.tooClose => .2,
-                                        CameraFramingState.proper => .5,
-                                        CameraFramingState.tooFar => .8,
-                                        CameraFramingState.unavailable => 0,
-                                      },
-                                      description: switch (framing) {
-                                        CameraFramingState.tooClose =>
-                                          'Move slightly farther away',
-                                        CameraFramingState.proper =>
-                                          'Upper body is framed well',
-                                        CameraFramingState.tooFar =>
-                                          'Move slightly closer',
-                                        CameraFramingState.unavailable =>
-                                          'Keep shoulders and hips visible',
-                                      },
-                                    ),
+                            ValueListenableBuilder<CameraFramingState>(
+                              valueListenable: _cameraFramingStatus,
+                              builder: (context, framing, child) => _LiveMetric(
+                                key: const Key('camera_position_metric'),
+                                label: 'Camera Position',
+                                value: setup.monitorBodyLanguage
+                                    ? cameraFramingLabel(framing)
+                                    : 'Off',
+                                icon: Icons.fit_screen_rounded,
+                                good: framing == CameraFramingState.proper,
+                                enabled: setup.monitorBodyLanguage,
+                                progress: switch (framing) {
+                                  CameraFramingState.tooClose => .2,
+                                  CameraFramingState.proper => .5,
+                                  CameraFramingState.tooFar => .8,
+                                  CameraFramingState.unavailable => 0,
+                                },
+                                description: switch (framing) {
+                                  CameraFramingState.tooClose =>
+                                    'Move slightly farther away',
+                                  CameraFramingState.proper =>
+                                    'Upper body is framed well',
+                                  CameraFramingState.tooFar =>
+                                    'Move slightly closer',
+                                  CameraFramingState.unavailable =>
+                                    'Keep shoulders and hips visible',
+                                },
                               ),
+                            ),
                             ValueListenableBuilder<FaceAttentionState>(
                               valueListenable: _faceStatus,
                               builder: (context, face, child) => _LiveMetric(
@@ -3279,8 +3144,6 @@ class _CameraStage extends StatelessWidget {
     required this.cameraStatus,
     required this.recording,
     required this.feedback,
-    this.poseOverlay,
-    this.fullBodyStatus,
   });
 
   final CameraController? controller;
@@ -3289,8 +3152,6 @@ class _CameraStage extends StatelessWidget {
   final String cameraStatus;
   final bool recording;
   final Widget feedback;
-  final Widget? poseOverlay;
-  final ValueListenable<FullBodyFramingState>? fullBodyStatus;
 
   @override
   Widget build(BuildContext context) {
@@ -3419,9 +3280,7 @@ class _CameraStage extends StatelessWidget {
         child: AspectRatio(
           aspectRatio: aspectRatio,
           child: Semantics(
-            label: fullBodyStatus == null
-                ? 'Live rehearsal camera. Keep your face and waist visible.'
-                : 'Live rehearsal camera with experimental full-body framing.',
+            label: 'Live rehearsal camera. Keep your face and waist visible.',
             child: Container(
               clipBehavior: Clip.antiAlias,
               decoration: BoxDecoration(
@@ -3436,22 +3295,7 @@ class _CameraStage extends StatelessWidget {
                     color: const Color(0xFF071526),
                     child: SizedBox.expand(child: preview),
                   ),
-                  if (poseOverlay != null)
-                    Positioned.fill(
-                      key: const Key('live_pose_skeleton'),
-                      child: poseOverlay!,
-                    ),
                   Positioned.fill(child: feedback),
-                  if (fullBodyStatus != null)
-                    Positioned(
-                      right: 14,
-                      bottom: showRecordingBadge ? 52 : 14,
-                      child: ValueListenableBuilder<FullBodyFramingState>(
-                        valueListenable: fullBodyStatus!,
-                        builder: (context, state, child) =>
-                            _FullBodyStatusBadge(state: state),
-                      ),
-                    ),
                   if (showRecordingBadge)
                     Positioned(
                       right: 14,
@@ -3486,57 +3330,6 @@ class _CameraStage extends StatelessWidget {
               ),
             ),
           ),
-        ),
-      ),
-    );
-  }
-}
-
-class _FullBodyStatusBadge extends StatelessWidget {
-  const _FullBodyStatusBadge({required this.state});
-
-  final FullBodyFramingState state;
-
-  @override
-  Widget build(BuildContext context) {
-    final detected = state == FullBodyFramingState.detected;
-    final color = detected ? successGreen : warningOrange;
-    return Semantics(
-      liveRegion: true,
-      label: fullBodyFramingLabel(state),
-      child: Container(
-        key: const Key('full_body_detection_status'),
-        constraints: const BoxConstraints(maxWidth: 190),
-        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
-        decoration: BoxDecoration(
-          color: const Color(0xE6142535),
-          borderRadius: BorderRadius.circular(18),
-          border: Border.all(color: color.withValues(alpha: .75)),
-        ),
-        child: Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Icon(
-              detected
-                  ? Icons.check_circle_rounded
-                  : Icons.accessibility_new_rounded,
-              color: color,
-              size: 16,
-            ),
-            const SizedBox(width: 6),
-            Flexible(
-              child: Text(
-                fullBodyFramingLabel(state),
-                maxLines: 2,
-                overflow: TextOverflow.ellipsis,
-                style: TextStyle(
-                  color: color,
-                  fontSize: 11,
-                  fontWeight: FontWeight.w800,
-                ),
-              ),
-            ),
-          ],
         ),
       ),
     );
@@ -4053,7 +3846,7 @@ class _ReportScreenState extends State<ReportScreen> {
                   child: Column(
                     children: [
                       const Text(
-                        'PERFORMANCE SCORE',
+                        'PROVISIONAL OVERALL SCORE',
                         style: TextStyle(
                           color: primaryBlue,
                           fontSize: 12,
@@ -4091,7 +3884,7 @@ class _ReportScreenState extends State<ReportScreen> {
                         child: Text(
                           report.isDemoSession
                               ? 'Demo example, not student results'
-                              : 'Measured feedback · Overall not scored',
+                              : 'Measured feedback · Overall unavailable',
                           style: const TextStyle(
                             color: accentTeal,
                             fontSize: 12,
@@ -4136,6 +3929,10 @@ class _ReportScreenState extends State<ReportScreen> {
                       ? 'Unavailable — insufficient valid face analysis'
                       : 'Percentage of valid face-analysis time, not eye contact',
                 ),
+                const SizedBox(height: 28),
+                const SectionHeader('Provisional scoring'),
+                const SizedBox(height: 12),
+                ProvisionalScoringPanel(summary: report.performanceScoring),
                 const SizedBox(height: 28),
                 const SectionHeader('Filler frequencies'),
                 const SizedBox(height: 12),

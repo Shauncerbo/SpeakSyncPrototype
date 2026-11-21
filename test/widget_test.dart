@@ -227,6 +227,8 @@ void main() {
     expect(find.text('Practice Setup'), findsOneWidget);
     expect(find.byKey(const Key('speech_title')), findsOneWidget);
     expect(find.byKey(const Key('speech_type')), findsOneWidget);
+    expect(find.byKey(const Key('full_body_framing')), findsNothing);
+    expect(find.byKey(const Key('show_live_skeleton')), findsNothing);
   });
 
   testWidgets('4. Empty title shows validation', (tester) async {
@@ -431,6 +433,8 @@ void main() {
     expect(find.text('Fillers Detected'), findsOneWidget);
     expect(find.byKey(const Key('show_pose_landmarks_toggle')), findsNothing);
     expect(find.byType(PoseLandmarkOverlay), findsNothing);
+    expect(find.byKey(const Key('live_pose_skeleton')), findsNothing);
+    expect(find.byKey(const Key('full_body_detection_status')), findsNothing);
 
     await tester.pumpWidget(const SizedBox());
     await tester.pump();

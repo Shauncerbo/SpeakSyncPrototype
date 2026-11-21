@@ -7,6 +7,7 @@ import '../state/app_state.dart';
 import '../widgets/common_widgets.dart';
 import '../widgets/speaking_pace_card.dart';
 import '../widgets/filler_frequency_card.dart';
+import '../widgets/performance_scoring_panel.dart';
 import 'practice_flow.dart';
 
 class ProgressScreen extends StatelessWidget {
@@ -887,16 +888,9 @@ class SessionDetailsScreen extends StatelessWidget {
                   value: session.measuredAttentionPercentage,
                 ),
                 const SizedBox(height: 14),
-                const SectionHeader('Scoring availability'),
+                const SectionHeader('Provisional scoring'),
                 const SizedBox(height: 12),
-                Card(
-                  child: Padding(
-                    padding: const EdgeInsets.all(16),
-                    child: const Text(
-                      'Overall, pace, and filler scores are not validated. Available head-direction percentages use valid face-analysis time, not eye contact. WPM, fillers, posture, and head direction remain separate measurements.',
-                    ),
-                  ),
-                ),
+                ProvisionalScoringPanel(summary: session.performanceScoring),
                 const SizedBox(height: 26),
                 const SectionHeader('Filler frequencies'),
                 const SizedBox(height: 12),

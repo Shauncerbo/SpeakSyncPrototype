@@ -1,14 +1,20 @@
 # Phase 4B: Performance scoring proposal
 
-**Status: PROPOSED - NOT APPROVED, NOT IMPLEMENTED.**  
+**Status: SCORING FRAMEWORK IMPLEMENTED; NUMERICAL PACE/FILLER FORMULAS, COMPLETE OVERALL SCORING, AND RANKING REMAIN NOT APPROVED AND NOT ACTIVATED.**
+
+**Implementation checkpoint:** November 21, 2026 (Asia/Manila). The app now
+shows transparent provisional visual scores and explicit unavailability reasons.
+It does not select P1/P2/P3, R1/R2/R3, or a new visual-coverage policy.
+
 **Revised against the actual 17-page manuscript:** October 17, 2026 (Asia/Manila).  
 **Source baseline:** `bc61a08` and the current working source.  
 **Manuscript SHA-256:** `FEAA4041946A3C9A98A15F09E9BAE4BF8396DF9381B9479377E3E84B511E23BC`.  
 **Decision gate:** Researchers must explicitly approve the complete specification
 below, or provide changes, before scoring implementation begins.
 
-Only this proposal is revised in this review. No application, scoring, Hive
-adapter, detector, authentication, notification, or test code is changed.
+The November 21 implementation adds scoring eligibility/explanation code and
+tests without selecting any unresolved numerical formula. No Hive adapter,
+detector, authentication, notification, or stored field index is changed.
 
 ## 1. Actual manuscript reference and alignment status
 
