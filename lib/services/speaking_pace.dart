@@ -1,4 +1,6 @@
-/// Transcript-based delivery rate. This does not calculate a 0–100 score.
+/// Transcript-based delivery rate. Numerical scoring is kept in
+/// `performance_scoring.dart` so live pace feedback and final scoring cannot
+/// accidentally use different formulas.
 class SpeakingPace {
   const SpeakingPace._(this.totalWords, this.wordsPerMinute);
 
@@ -19,9 +21,10 @@ class SpeakingPace {
   final int totalWords;
   final double? wordsPerMinute;
 
-  String get classification {
-    final wpm = wordsPerMinute;
-    if (wpm == null) return 'Not available';
+  String get classification => classifyWordsPerMinute(wordsPerMinute);
+
+  static String classifyWordsPerMinute(double? wpm) {
+    if (wpm == null || !wpm.isFinite || wpm <= 0) return 'Not available';
     if (wpm < 120) return 'Slow';
     if (wpm <= 160) return 'Target / Effective';
     return 'Fast';

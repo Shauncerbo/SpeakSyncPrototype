@@ -51,13 +51,14 @@ class PerformanceReportAdapter extends TypeAdapter<PerformanceReport> {
       validPostureSeconds: fields[25] as int?,
       validFaceAnalysisMilliseconds: fields[26] as int?,
       cameraFramingMilliseconds: (fields[27] as Map?)?.cast<String, int>(),
+      proportionalPaceScore: fields[28] as double?,
     );
   }
 
   @override
   void write(BinaryWriter writer, PerformanceReport obj) {
     writer
-      ..writeByte(28)
+      ..writeByte(29)
       ..writeByte(0)
       ..write(obj.reportId)
       ..writeByte(1)
@@ -113,7 +114,9 @@ class PerformanceReportAdapter extends TypeAdapter<PerformanceReport> {
       ..writeByte(26)
       ..write(obj.validFaceAnalysisMilliseconds)
       ..writeByte(27)
-      ..write(obj.cameraFramingMilliseconds);
+      ..write(obj.cameraFramingMilliseconds)
+      ..writeByte(28)
+      ..write(obj.proportionalPaceScore);
   }
 
   @override

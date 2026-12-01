@@ -29,8 +29,10 @@ import '../services/face_attention.dart';
 import '../services/posture_landmarker_service.dart';
 import '../services/posture_performance.dart';
 import '../services/posture_warning_controller.dart';
+import '../services/performance_scoring.dart';
 import '../services/script_comparison_service.dart';
 import '../services/speech_document_service.dart';
+import '../services/speaking_pace.dart';
 import '../state/app_state.dart';
 import '../widgets/common_widgets.dart';
 import '../widgets/speaking_pace_card.dart';
@@ -888,6 +890,8 @@ class _DeviceCheckScreenState extends State<DeviceCheckScreen> {
                           Navigator.of(context).push(
                             MaterialPageRoute<void>(
                               builder: (_) => RehearsalScreen(
+                                rehearsalClock: timing.rehearsalClockFactory
+                                    ?.call(),
                                 internetConnectivity: _internetConnectivity,
                                 enforceDeviceReadiness: _enforceDeviceReadiness,
                                 audioRecorder: timing
@@ -1216,6 +1220,7 @@ class RehearsalScreen extends StatefulWidget {
     this.postureThresholds = const PostureThresholds(),
     this.posturePerformanceConfig = const PosturePerformanceConfig(),
     this.enforceDeviceReadiness = true,
+    this.rehearsalClock,
   });
 
   final InternetConnectivity? internetConnectivity;
@@ -1228,6 +1233,7 @@ class RehearsalScreen extends StatefulWidget {
   final PostureThresholds postureThresholds;
   final PosturePerformanceConfig posturePerformanceConfig;
   final bool enforceDeviceReadiness;
+  final Stopwatch? rehearsalClock;
   final LiveFillerFeedbackService Function(
     GroqTranscriptionService,
     void Function(String)?,
@@ -1272,6 +1278,7 @@ class _RehearsalScreenState extends State<RehearsalScreen> {
   String? _audioRecordingError;
   Future<void>? _audioStartFuture;
   bool _ending = false;
+  bool _endDialogOpen = false;
   String? _livePaceLabel;
   double? _livePaceWpm;
   int? _lastLivePaceUpdateSeconds;
@@ -1311,7 +1318,11 @@ class _RehearsalScreenState extends State<RehearsalScreen> {
   final ValueNotifier<PostureWarningType?> _postureWarning = ValueNotifier(
     null,
   );
-  final Stopwatch _postureClock = Stopwatch();
+  late final Stopwatch _postureClock;
+  int _invalidPoseSamples = 0;
+  int _invalidFaceSamples = 0;
+  int _skippedVisualFrames = 0;
+  Duration? _visualInitializationDelay;
   final FaceAttentionTracker _faceTracker = FaceAttentionTracker();
   final FaceAttentionWarningController _faceWarningController =
       FaceAttentionWarningController();
@@ -1348,6 +1359,7 @@ class _RehearsalScreenState extends State<RehearsalScreen> {
   @override
   void initState() {
     super.initState();
+    _postureClock = widget.rehearsalClock ?? Stopwatch();
     _audioRecorder = widget.audioRecorder ?? RehearsalAudioRecorder();
     _ambientNoise = widget.ambientNoiseService ?? AmbientNoiseService();
     _internetConnectivity =
@@ -1566,9 +1578,6 @@ class _RehearsalScreenState extends State<RehearsalScreen> {
       return;
     }
     _resetPostureSession();
-    _postureClock
-      ..reset()
-      ..start();
     setState(() {
       _elapsedSeconds = 0;
       _hasStarted = true;
@@ -1640,6 +1649,11 @@ class _RehearsalScreenState extends State<RehearsalScreen> {
           (setup.monitorFillers || setup.monitorPace);
       await _audioRecorder.start(enableLiveChunks: useLiveChunks);
       if (!mounted || _leaving) return;
+      // The monotonic session clock begins only after the recorder starts.
+      _postureClock
+        ..reset()
+        ..start();
+      if (kDebugMode) debugPrint('Rehearsal recording started');
       if (useLiveChunks) _startLiveFillerFeedback();
       _levelSubscription = _audioRecorder.levels.listen(
         (level) {
@@ -1794,7 +1808,7 @@ class _RehearsalScreenState extends State<RehearsalScreen> {
     if (!mounted || !_hasStarted || _paused || _ending) return;
     final target = _targetDurationSeconds;
     setState(() {
-      _elapsedSeconds++;
+      _elapsedSeconds = _postureClock.elapsed.inSeconds;
       final lastPace = _lastLivePaceUpdateSeconds;
       if (lastPace != null &&
           _elapsedSeconds - lastPace >= _livePaceValidity.inSeconds) {
@@ -1806,7 +1820,7 @@ class _RehearsalScreenState extends State<RehearsalScreen> {
 
     if (target == null) return;
     final remaining = _remainingSeconds;
-    if (remaining == 30 && !_thirtySecondWarningShown) {
+    if (remaining <= 30 && remaining > 0 && !_thirtySecondWarningShown) {
       _thirtySecondWarningShown = true;
       _showAlert(
         '30 seconds remaining — your rehearsal is almost done',
@@ -1814,7 +1828,7 @@ class _RehearsalScreenState extends State<RehearsalScreen> {
         icon: Icons.timer_outlined,
       );
     }
-    if (remaining == 0) {
+    if (remaining == 0 && !_endDialogOpen) {
       _finishRehearsal();
     }
   }
@@ -1997,6 +2011,7 @@ class _RehearsalScreenState extends State<RehearsalScreen> {
         return;
       }
       _postureStreamActive = true;
+      _visualInitializationDelay ??= _postureClock.elapsed;
       _faceWatchdog?.cancel();
       _faceWatchdog = Timer.periodic(const Duration(milliseconds: 500), (_) {
         if (!mounted || _ending || !_postureStreamActive) return;
@@ -2051,6 +2066,7 @@ class _RehearsalScreenState extends State<RehearsalScreen> {
         ),
       );
     }
+    _skippedVisualFrames += _postureFrameGate.skippedFrames;
     _postureFrameGate.reset();
     _postureDiagnostics.reset();
     _postureDiagnosticsTimer?.cancel();
@@ -2081,6 +2097,10 @@ class _RehearsalScreenState extends State<RehearsalScreen> {
   }
 
   void _resetPostureSession() {
+    _invalidPoseSamples = 0;
+    _invalidFaceSamples = 0;
+    _skippedVisualFrames = 0;
+    _visualInitializationDelay = null;
     _faceTracker.reset();
     _faceWarningController.reset();
     _faceStatus.value = FaceAttentionState.unavailable;
@@ -2171,6 +2191,11 @@ class _RehearsalScreenState extends State<RehearsalScreen> {
           fresh ? result.face : null,
           sampleTime,
         );
+        if (kDebugMode &&
+            (!fresh ||
+                const HeadOrientationAnalyzer().analyze(result.face) == null)) {
+          _invalidFaceSamples++;
+        }
         _faceStatus.value = faceState;
         _faceMissingWarning.value = _faceMissingWarningController
             .update(
@@ -2191,6 +2216,10 @@ class _RehearsalScreenState extends State<RehearsalScreen> {
       final frameClassification = _postureTracker.analyzer
           .analyze(landmarks)
           .classification;
+      if (kDebugMode &&
+          frameClassification == PostureFrameClassification.invalid) {
+        _invalidPoseSamples++;
+      }
       final status = _postureTracker.addFrame(landmarks, _postureClock.elapsed);
       final label = switch (status) {
         PostureDisplayStatus.good => 'Good',
@@ -2340,6 +2369,7 @@ class _RehearsalScreenState extends State<RehearsalScreen> {
         await _audioRecorder.pause();
         resumeRecording = true;
       }
+      _postureClock.stop();
       if (!mounted) return;
       _microphoneLevel.value = 0;
       final confirm = await showDialog<bool>(
@@ -2387,6 +2417,7 @@ class _RehearsalScreenState extends State<RehearsalScreen> {
       if (resumeRecording && mounted && _audioRecorder.hasStarted) {
         try {
           await _audioRecorder.resume();
+          _postureClock.start();
         } catch (_) {
           if (mounted) {
             _showAlert(
@@ -2397,11 +2428,20 @@ class _RehearsalScreenState extends State<RehearsalScreen> {
           }
         }
       }
+      if (mounted &&
+          !resumeRecording &&
+          _audioRecorder.hasStarted &&
+          !_postureClock.isRunning) {
+        _postureClock.start();
+      }
       if (mounted) {
         setState(() {
           _restarting = false;
           _paused = false;
         });
+        if (_hasStarted && !_postureStreamActive) {
+          unawaited(_startPostureAnalysis());
+        }
       }
     }
   }
@@ -2409,9 +2449,6 @@ class _RehearsalScreenState extends State<RehearsalScreen> {
   Future<void> _restartRehearsal() async {
     await _stopPostureAnalysis();
     _resetPostureSession();
-    _postureClock
-      ..reset()
-      ..start();
     _microphoneLevel.value = 0;
     await _cancelMicrophoneLevelUpdates();
     await _audioRecorder.discard();
@@ -2481,8 +2518,14 @@ class _RehearsalScreenState extends State<RehearsalScreen> {
       _leavePreview();
       return;
     }
-    if (_ending || _restarting || _changingMicrophone || _paused) return;
-    setState(() => _paused = true);
+    if (_ending ||
+        _restarting ||
+        _changingMicrophone ||
+        _paused ||
+        _endDialogOpen) {
+      return;
+    }
+    _endDialogOpen = true;
     final shouldEnd = await showDialog<bool>(
       context: context,
       builder: (context) => AlertDialog(
@@ -2502,11 +2545,9 @@ class _RehearsalScreenState extends State<RehearsalScreen> {
         ],
       ),
     );
+    _endDialogOpen = false;
     if (!mounted) return;
-    if (shouldEnd != true) {
-      setState(() => _paused = false);
-      return;
-    }
+    if (shouldEnd != true) return;
     await _finishRehearsal();
   }
 
@@ -2518,11 +2559,41 @@ class _RehearsalScreenState extends State<RehearsalScreen> {
     _microphoneLevel.value = 0;
     _timer?.cancel();
     _postureClock.stop();
+    // Round up to whole seconds because Hive stores session duration as int.
+    // This bounds persistence rounding to less than one second and ensures
+    // valid subsecond visual intervals cannot exceed the stored duration.
+    final elapsedMicros = _postureClock.elapsed.inMicroseconds;
+    final durationSeconds =
+        (elapsedMicros + Duration.microsecondsPerSecond - 1) ~/
+        Duration.microsecondsPerSecond;
+    final actualDuration = Duration(seconds: durationSeconds);
+    final audioStop = _audioRecorder.stop().then(
+      (path) => (path: path, failed: false),
+      onError: (Object _) => (path: null as String?, failed: true),
+    );
+    if (kDebugMode) {
+      debugPrint(
+        'Rehearsal recording stop requested at ${actualDuration.inSeconds}s',
+      );
+    }
     await _stopPostureAnalysis(closeLandmarker: true);
     final postureSummary = _postureTracker.summary;
     final posturePercentage = postureSummary.acceptablePercentage;
     final postureScore = posturePercentage?.round();
     final faceSummary = _faceTracker.summary;
+    if (kDebugMode) {
+      final micros = _postureClock.elapsed.inMicroseconds;
+      String coverage(Duration value) => micros <= 0
+          ? 'unavailable'
+          : '${(value.inMicroseconds * 100 / micros).toStringAsFixed(1)}%';
+      debugPrint(
+        'Rehearsal diagnostics: elapsed ${_postureClock.elapsed.inMilliseconds}ms; '
+        'valid pose ${postureSummary.validDuration.inMilliseconds}ms (${coverage(postureSummary.validDuration)}); '
+        'valid face ${faceSummary.validDuration.inMilliseconds}ms (${coverage(faceSummary.validDuration)}); '
+        'invalid pose $_invalidPoseSamples; invalid face $_invalidFaceSamples; '
+        'skipped frames $_skippedVisualFrames; visual initialization ${_visualInitializationDelay?.inMilliseconds ?? -1}ms',
+      );
+    }
     if (mounted) setState(() => _transcribing = true);
     if (_cameraController?.value.isRecordingVideo == true) {
       try {
@@ -2539,15 +2610,18 @@ class _RehearsalScreenState extends State<RehearsalScreen> {
     String? transcriptionError;
     try {
       await _audioStartFuture;
-      if (!_audioRecorder.hasStarted) {
+      final stopped = await audioStop;
+      if (stopped.failed) {
+        throw const AudioRecordingException(
+          'SpeakSync could not finish the microphone recording.',
+        );
+      }
+      audioPath = stopped.path;
+      await _stopLiveFillerFeedback();
+      if (audioPath == null || audioPath.trim().isEmpty) {
         throw AudioRecordingException(
           _audioRecordingError ?? 'No rehearsal audio was recorded.',
         );
-      }
-      audioPath = await _audioRecorder.stop();
-      await _stopLiveFillerFeedback();
-      if (audioPath == null || audioPath.trim().isEmpty) {
-        throw const AudioRecordingException('No rehearsal audio was recorded.');
       }
       if (!await _checkInternet()) {
         throw const TranscriptionException(
@@ -2592,13 +2666,17 @@ class _RehearsalScreenState extends State<RehearsalScreen> {
       }
     }
     if (!mounted) return;
+    final finalPace = SpeakingPace.fromTranscript(transcript, actualDuration);
+    final proportionalPaceScore = setup.monitorPace
+        ? PerformanceScoring.proportionalPaceScore(finalPace.wordsPerMinute)
+        : null;
     final session = PracticeSession(
       id: 'session-${DateTime.now().microsecondsSinceEpoch}',
       title: setup.speechTitle,
       speechType: setup.speechType,
       languageMode: setup.languageMode,
       dateTime: DateTime.now(),
-      duration: Duration(seconds: _elapsedSeconds),
+      duration: actualDuration,
       monitorPace: setup.monitorPace,
       monitorFillers: setup.monitorFillers,
       monitorBodyLanguage: setup.monitorBodyLanguage,
@@ -2608,6 +2686,7 @@ class _RehearsalScreenState extends State<RehearsalScreen> {
           : null,
       overallScore: null,
       paceScore: null,
+      proportionalPaceScore: proportionalPaceScore,
       fillerScore: null,
       postureScore: postureScore,
       goodPostureSeconds: postureScore == null
@@ -2626,7 +2705,7 @@ class _RehearsalScreenState extends State<RehearsalScreen> {
           : null,
       fillerCounts: FillerAnalysis.fromTranscript(
         transcript,
-        Duration(seconds: _elapsedSeconds),
+        actualDuration,
       ).counts,
       // UI/storage derive coaching from final measured data, not prototype scores.
       coachingTips: const [],

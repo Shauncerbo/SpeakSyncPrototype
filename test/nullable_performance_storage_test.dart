@@ -53,6 +53,7 @@ PerformanceReport _report({
   int? validSeconds,
   double? wpm,
   int? faceMilliseconds,
+  double? proportionalPaceScore,
 }) => PerformanceReport(
   reportId: 'report-nullable-session',
   sessionId: 'nullable-session',
@@ -73,6 +74,7 @@ PerformanceReport _report({
   fillerCounts: const {'kuan': 1},
   recommendedPosture: 'Keep steady',
   isPrototypeData: true,
+  proportionalPaceScore: proportionalPaceScore,
 );
 
 // Write the old 17-field wire format with numeric scores. This creates real
@@ -496,6 +498,7 @@ void main() {
       await reopen();
       final report = repository.getPerformanceReportBySessionId(practice.id)!;
       expect(report.paceScore, isNull);
+      expect(report.proportionalPaceScore, isNull);
       expect(report.fillerScore, isNull);
       expect(report.cameraFacingSeconds, isNull);
       expect(report.cameraScore, isNull);
@@ -616,6 +619,7 @@ void main() {
         'nullable-session',
       )!;
       expect(stored.paceScore, 94);
+      expect(stored.proportionalPaceScore, isNull);
       expect(stored.fillerScore, 100);
       expect(stored.postureScore, 88);
       expect(stored.goodPostureSeconds, 53);
@@ -704,6 +708,9 @@ void main() {
     () async {
       await repository.saveCompletedRehearsal(practiceSession: _session());
       await repository.savePerformanceReport(_report());
+      await repository.savePerformanceReport(
+        _report(wpm: 80, proportionalPaceScore: 100 * (80 / 120)),
+      );
       for (final invalid in <PerformanceReport>[
         _report(paceScore: -1),
         _report(fillerScore: 101),
@@ -717,6 +724,12 @@ void main() {
         _report(wpm: -1),
         _report(wpm: double.nan),
         _report(wpm: double.infinity),
+        _report(wpm: 80, proportionalPaceScore: -1),
+        _report(wpm: 80, proportionalPaceScore: 101),
+        _report(wpm: 80, proportionalPaceScore: double.nan),
+        _report(wpm: 80, proportionalPaceScore: double.infinity),
+        _report(wpm: 80, proportionalPaceScore: 50),
+        _report(proportionalPaceScore: 50),
         _report(paceScore: 94),
         _report(fillerScore: 100),
         _report(cameraScore: 82),
@@ -733,8 +746,8 @@ void main() {
       expect(
         repository
             .getPerformanceReportBySessionId('nullable-session')!
-            .wordsPerMinute,
-        isNull,
+            .proportionalPaceScore,
+        closeTo(100 * (80 / 120), 1e-10),
       );
     },
   );

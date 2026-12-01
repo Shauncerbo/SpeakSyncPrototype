@@ -1,4 +1,5 @@
 import org.jetbrains.kotlin.gradle.dsl.JvmTarget
+import java.util.UUID
 
 plugins {
     id("com.android.application")
@@ -11,6 +12,7 @@ plugins {
 }
 
 android {
+    buildFeatures { buildConfig = true }
     namespace = "com.speaksync.speaksync_prototype"
     compileSdk = flutter.compileSdkVersion
     ndkVersion = flutter.ndkVersion
@@ -21,6 +23,10 @@ android {
     }
 
     defaultConfig {
+        // A new opaque identifier per Gradle configuration distinguishes APKs
+        // even when builds contain different uncommitted changes.
+        buildConfigField("String", "SPEAKSYNC_BUILD_ID", "\"${UUID.randomUUID()}\"")
+        buildConfigField("String", "SPEAKSYNC_PHASE", "\"Phase 4B.1\"")
         // TODO: Specify your own unique Application ID (https://developer.android.com/studio/build/application-id.html).
         applicationId = "com.speaksync.speaksync_prototype"
         // You can update the following values to match your application needs.

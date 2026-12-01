@@ -33,6 +33,7 @@ class PracticeSession {
     this.cameraFacingSeconds,
     this.validFaceAnalysisMilliseconds,
     this.cameraFramingMilliseconds,
+    this.proportionalPaceScore,
     this.monitorPace = true,
     this.monitorFillers = true,
     this.monitorBodyLanguage = true,
@@ -70,6 +71,7 @@ class PracticeSession {
   final int? cameraFacingSeconds;
   final int? validFaceAnalysisMilliseconds;
   final Map<String, int>? cameraFramingMilliseconds;
+  final double? proportionalPaceScore;
   final bool monitorPace;
   final bool monitorFillers;
   final bool monitorBodyLanguage;
@@ -84,12 +86,12 @@ class PracticeSession {
       validPostureSeconds == null ||
       validPostureSeconds! < 3;
 
-  /// No validated overall, pace, or filler scoring policy exists yet.
+  /// No validated overall scoring policy exists while Filler Score remains
+  /// unresolved. P1 Pace Score is provisional and does not activate ranking.
   int? get validatedOverallScore => null;
 
-  /// Researcher-designed provisional scoring status. Numerical pace and filler
-  /// mappings remain unavailable until the pending Phase 4B choices are
-  /// explicitly approved, so this does not make legacy numbers valid.
+  /// Researcher-designed provisional scoring status. Only P1 Pace Score has
+  /// approval; legacy numeric fields do not become genuine measurements.
   PerformanceScoringSummary get performanceScoring =>
       PerformanceScoring.evaluate(
         pace: speakingPace,
@@ -100,6 +102,7 @@ class PracticeSession {
         monitorPosture: monitorBodyLanguage,
         monitorCameraFacing: monitorCameraAttention,
         isDemo: isDemoSession,
+        proportionalPaceScore: proportionalPaceScore,
         posturePercentage: measuredPosturePercentage,
         goodPostureSeconds: goodPostureSeconds,
         validPostureSeconds: validPostureSeconds,

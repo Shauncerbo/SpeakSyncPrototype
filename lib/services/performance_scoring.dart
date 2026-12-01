@@ -4,14 +4,11 @@ import 'speaking_pace.dart';
 /// The scoring framework is operational, but its researcher-designed rules are
 /// provisional and are not academically validated.
 ///
-/// Pace and filler point conversions intentionally remain unconfigured until
-/// the researchers choose the pending Phase 4B formula options. Raw WPM and
-/// filler frequency continue to be measured and displayed.
+/// P1 proportional pace scoring is researcher-approved for prototype use.
+/// Filler point conversion remains unconfigured pending researcher approval.
 class PerformanceScoringPolicy {
   const PerformanceScoringPolicy({
-    this.id = 'phase4b.pending-formulas',
-    this.paceFormula,
-    this.paceFormulaDescription,
+    this.id = 'phase4b.p1-proportional-v1',
     this.fillerFormula,
     this.fillerFormulaDescription,
     this.minimumValidPostureSeconds = 3,
@@ -19,8 +16,6 @@ class PerformanceScoringPolicy {
   });
 
   final String id;
-  final double Function(double wordsPerMinute)? paceFormula;
-  final String? paceFormulaDescription;
   final double Function(double fillersPerMinute)? fillerFormula;
   final String? fillerFormulaDescription;
 
@@ -92,6 +87,7 @@ class PerformanceScoring {
     required bool monitorPosture,
     required bool monitorCameraFacing,
     required bool isDemo,
+    double? proportionalPaceScore,
     int? posturePercentage,
     int? goodPostureSeconds,
     int? validPostureSeconds,
@@ -105,7 +101,7 @@ class PerformanceScoring {
       duration: sessionDuration,
       enabled: monitorPace,
       isDemo: isDemo,
-      policy: policy,
+      storedScore: proportionalPaceScore,
     );
     final fillerResult = _fillers(
       fillers: fillers,
@@ -171,10 +167,10 @@ class PerformanceScoring {
     required Duration duration,
     required bool enabled,
     required bool isDemo,
-    required PerformanceScoringPolicy policy,
+    required double? storedScore,
   }) {
     const calculation =
-        'Uses final recognized words ÷ actual rehearsal minutes. The manuscript defines Slow, Target / Effective, and Fast, but not a 0–100 conversion.';
+        'P1: below 120 WPM = 100 × (WPM ÷ 120); 120–160 WPM = 100; above 160 WPM = 100 × (160 ÷ WPM). Uses final transcript WPM.';
     if (isDemo) {
       return _unavailable('Speaking Pace Score', calculation, 'Demo record');
     }
@@ -193,7 +189,7 @@ class PerformanceScoring {
       );
     }
     final wpm = pace.wordsPerMinute;
-    if (wpm == null || !wpm.isFinite || wpm < 0) {
+    if (wpm == null || !wpm.isFinite || wpm <= 0) {
       return _unavailable(
         'Speaking Pace Score',
         calculation,
@@ -201,21 +197,50 @@ class PerformanceScoring {
       );
     }
     final measurement = '${_oneDecimal(wpm)} WPM (${pace.classification})';
-    final formula = policy.paceFormula;
-    if (formula == null) {
+    final expected = proportionalPaceScore(wpm);
+    if (expected == null) {
       return _unavailable(
         'Speaking Pace Score',
         calculation,
-        'The numerical WPM-to-score formula awaits researcher approval.',
+        'The final WPM cannot produce a valid P1 score.',
+        measurement: measurement,
+      );
+    }
+    if (storedScore == null) {
+      return _unavailable(
+        'Speaking Pace Score',
+        calculation,
+        'No approved P1 score was stored for this rehearsal. Legacy records are not recalculated automatically.',
+        measurement: measurement,
+      );
+    }
+    if (!_validScore(storedScore) || (storedScore - expected).abs() > 1e-9) {
+      return _unavailable(
+        'Speaking Pace Score',
+        calculation,
+        'The stored P1 score is invalid or inconsistent with the final WPM.',
         measurement: measurement,
       );
     }
     return _formulaResult(
       label: 'Speaking Pace Score',
       measurement: measurement,
-      calculation: policy.paceFormulaDescription ?? calculation,
-      value: formula(wpm),
+      calculation: calculation,
+      value: storedScore,
     );
+  }
+
+  /// Researcher-approved P1 prototype formula. The returned value is not
+  /// rounded; presentation code decides how many decimals to show.
+  static double? proportionalPaceScore(double? wordsPerMinute) {
+    final wpm = wordsPerMinute;
+    if (wpm == null || !wpm.isFinite || wpm <= 0) return null;
+    final score = wpm < 120
+        ? 100 * (wpm / 120)
+        : wpm <= 160
+        ? 100.0
+        : 100 * (160 / wpm);
+    return score.clamp(0.0, 100.0).toDouble();
   }
 
   static ProvisionalComponentScore _fillers({

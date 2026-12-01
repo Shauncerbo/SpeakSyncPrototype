@@ -8,6 +8,7 @@ import 'package:speaksync_prototype/models/practice_settings.dart';
 import 'package:speaksync_prototype/models/rehearsal_session.dart';
 import 'package:speaksync_prototype/models/speech_profile.dart';
 import 'package:speaksync_prototype/models/user_model.dart';
+import 'package:speaksync_prototype/services/performance_scoring.dart';
 import 'package:speaksync_prototype/state/app_state.dart';
 import 'package:speaksync_prototype/storage/hive_repository.dart';
 
@@ -247,6 +248,78 @@ void main() {
       'This is the prepared speech script.',
     );
   });
+
+  test(
+    'approved P1 score persists and reopens without affecting legacy field',
+    () async {
+      const userId = 'firebase-uid-p1-test';
+      const transcript =
+          'word word word word word word word word word word '
+          'word word word word word word word word word word '
+          'word word word word word word word word word word '
+          'word word word word word word word word word word '
+          'word word word word word word word word word word '
+          'word word word word word word word word word word '
+          'word word word word word word word word word word '
+          'word word word word word word word word word word';
+      final expected = PerformanceScoring.proportionalPaceScore(80)!;
+
+      var repository = HiveRepository();
+      await repository.initializeStorage(storagePath: storageDirectory.path);
+      await repository.saveUserProfile(
+        User(
+          userId: userId,
+          firstName: 'Pace',
+          lastName: 'Tester',
+          email: 'pace@example.com',
+          createdAt: DateTime(2026, 11, 21),
+        ),
+      );
+      final completed = PracticeSession(
+        id: 'p1-persisted-session',
+        title: 'P1 Persistence',
+        speechType: 'Impromptu',
+        languageMode: 'English',
+        dateTime: DateTime(2026, 11, 21, 10),
+        duration: const Duration(minutes: 1),
+        overallScore: null,
+        paceScore: null,
+        proportionalPaceScore: expected,
+        fillerScore: null,
+        postureScore: null,
+        attentionScore: null,
+        fillerCounts: const {},
+        coachingTips: const [],
+        textTranscript: transcript,
+        monitorBodyLanguage: false,
+        monitorCameraAttention: false,
+        isPrototypeData: false,
+      );
+
+      expect(
+        await repository.saveCompletedRehearsal(
+          practiceSession: completed,
+          userId: userId,
+        ),
+        isTrue,
+      );
+      var report = repository.getPerformanceReportBySessionId(completed.id)!;
+      expect(report.paceScore, isNull);
+      expect(report.proportionalPaceScore, closeTo(expected, 1e-10));
+
+      await Hive.close();
+      repository = HiveRepository();
+      await repository.initializeStorage(storagePath: storageDirectory.path);
+      report = repository.getPerformanceReportBySessionId(completed.id)!;
+      final restored = repository.getPracticeSessions(userId).single;
+
+      expect(report.wordsPerMinute, closeTo(80, 1e-10));
+      expect(report.proportionalPaceScore, closeTo(expected, 1e-10));
+      expect(restored.proportionalPaceScore, closeTo(expected, 1e-10));
+      expect(restored.performanceScoring.pace.score, closeTo(expected, 1e-10));
+      expect(restored.performanceScoring.overall.score, isNull);
+    },
+  );
 
   test(
     'enforces user, profile, ownership, and unique-email relationships',

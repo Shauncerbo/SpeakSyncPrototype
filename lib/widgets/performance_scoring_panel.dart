@@ -87,7 +87,7 @@ class _ScoreExplanation extends StatelessWidget {
       ),
       child: Text(
         available
-            ? '${component.score!.toStringAsFixed(1)} / 100'
+            ? '${component.score!.toStringAsFixed(2)} / 100'
             : 'Not available',
         style: TextStyle(
           color: available ? accentTeal : const Color(0xFF526174),

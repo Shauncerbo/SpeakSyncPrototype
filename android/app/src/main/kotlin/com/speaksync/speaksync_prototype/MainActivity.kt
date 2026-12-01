@@ -44,6 +44,17 @@ class MainActivity : FlutterActivity() {
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
+        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "com.speaksync.speaksync_prototype/build_info")
+            .setMethodCallHandler { call, result ->
+                if (call.method == "getBuildInfo") {
+                    result.success(mapOf(
+                        "version" to BuildConfig.VERSION_NAME,
+                        "buildNumber" to BuildConfig.VERSION_CODE.toString(),
+                        "buildId" to BuildConfig.SPEAKSYNC_BUILD_ID,
+                        "phase" to BuildConfig.SPEAKSYNC_PHASE,
+                    ))
+                } else result.notImplemented()
+            }
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, channelName)
             .setMethodCallHandler(::handleMethodCall)
     }

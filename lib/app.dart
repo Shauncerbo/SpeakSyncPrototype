@@ -24,6 +24,7 @@ class SpeakSyncApp extends StatelessWidget {
     this.enforceDeviceReadiness = true,
     this.rehearsalAudioRecorderFactory,
     this.liveTranscriptionService,
+    this.rehearsalClockFactory,
   });
 
   final AppState appState;
@@ -35,6 +36,7 @@ class SpeakSyncApp extends StatelessWidget {
   final bool enforceDeviceReadiness;
   final RehearsalAudioRecorder Function()? rehearsalAudioRecorderFactory;
   final GroqTranscriptionService? liveTranscriptionService;
+  final Stopwatch Function()? rehearsalClockFactory;
 
   @override
   Widget build(BuildContext context) {
@@ -50,6 +52,7 @@ class SpeakSyncApp extends StatelessWidget {
           enforceDeviceReadiness: enforceDeviceReadiness,
           rehearsalAudioRecorderFactory: rehearsalAudioRecorderFactory,
           liveTranscriptionService: liveTranscriptionService,
+          rehearsalClockFactory: rehearsalClockFactory,
           child: MaterialApp(
             title: 'SpeakSync',
             debugShowCheckedModeBanner: false,
@@ -83,6 +86,7 @@ class AppTimingScope extends InheritedWidget {
     this.enforceDeviceReadiness = true,
     this.rehearsalAudioRecorderFactory,
     this.liveTranscriptionService,
+    this.rehearsalClockFactory,
     required super.child,
   });
 
@@ -93,6 +97,7 @@ class AppTimingScope extends InheritedWidget {
   final bool enforceDeviceReadiness;
   final RehearsalAudioRecorder Function()? rehearsalAudioRecorderFactory;
   final GroqTranscriptionService? liveTranscriptionService;
+  final Stopwatch Function()? rehearsalClockFactory;
 
   static AppTimingScope of(BuildContext context) {
     return context.dependOnInheritedWidgetOfExactType<AppTimingScope>()!;
@@ -107,6 +112,7 @@ class AppTimingScope extends InheritedWidget {
         enforceDeviceReadiness != oldWidget.enforceDeviceReadiness ||
         rehearsalAudioRecorderFactory !=
             oldWidget.rehearsalAudioRecorderFactory ||
-        liveTranscriptionService != oldWidget.liveTranscriptionService;
+        liveTranscriptionService != oldWidget.liveTranscriptionService ||
+        rehearsalClockFactory != oldWidget.rehearsalClockFactory;
   }
 }

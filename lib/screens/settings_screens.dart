@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import '../auth_service.dart';
 import '../core/app_theme.dart';
 import '../models/app_preferences.dart';
+import '../services/build_information.dart';
 import '../state/app_state.dart';
 import '../widgets/common_widgets.dart';
 import '../widgets/app_tutorial.dart';
@@ -556,12 +557,22 @@ class AboutScreen extends StatelessWidget {
                   ),
                 ),
                 const SizedBox(height: 8),
-                const Text(
-                  'Prototype version 1.0.0',
-                  style: TextStyle(
-                    color: accentTeal,
-                    fontWeight: FontWeight.w700,
-                  ),
+                FutureBuilder<BuildInformation?>(
+                  future: BuildInformation.load(),
+                  builder: (context, snapshot) {
+                    final info = snapshot.data;
+                    return Text(
+                      info == null
+                          ? 'Build information unavailable'
+                          : 'Version ${info.version} · Build ${info.buildNumber}\n${info.phase}\nBuild ID: ${info.buildId}\nScoring policy: ${info.scoringPolicy}',
+                      key: const Key('build_information'),
+                      textAlign: TextAlign.center,
+                      style: const TextStyle(
+                        color: accentTeal,
+                        fontWeight: FontWeight.w700,
+                      ),
+                    );
+                  },
                 ),
                 const SizedBox(height: 30),
                 const Card(

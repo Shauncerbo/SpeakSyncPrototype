@@ -66,7 +66,7 @@ void main() {
     }
   });
 
-  testWidgets('Report displays WPM and classification, without a pace score', (
+  testWidgets('Speaking pace card displays final WPM and classification', (
     tester,
   ) async {
     await tester.pumpWidget(

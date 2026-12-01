@@ -35,6 +35,7 @@ class PerformanceReport {
     this.validPostureSeconds,
     this.validFaceAnalysisMilliseconds,
     this.cameraFramingMilliseconds,
+    this.proportionalPaceScore,
   });
 
   @HiveField(0)
@@ -128,4 +129,10 @@ class PerformanceReport {
   /// Null for legacy records; unavailable/gapped frames are never counted.
   @HiveField(27)
   final Map<String, int>? cameraFramingMilliseconds;
+
+  /// Researcher-approved Phase 4B P1 result calculated from the final WPM.
+  /// A separate field preserves the legacy integer [paceScore] without
+  /// reinterpreting or rewriting historical prototype values.
+  @HiveField(28)
+  final double? proportionalPaceScore;
 }

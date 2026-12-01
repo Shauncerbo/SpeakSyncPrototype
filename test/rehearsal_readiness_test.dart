@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:permission_handler/permission_handler.dart';
+import 'package:speaksync_prototype/app.dart';
 import 'package:speaksync_prototype/core/app_config.dart';
 import 'package:speaksync_prototype/models/practice_settings.dart';
 import 'package:speaksync_prototype/screens/practice_flow.dart';
@@ -31,6 +32,7 @@ class _Recorder implements RehearsalAudioRecorder {
   Object? startError;
   int pauses = 0;
   int resumes = 0;
+  int stops = 0;
   final liveAudio = StreamController<Uint8List>.broadcast();
   bool? liveChunksRequested;
 
@@ -55,6 +57,16 @@ class _Recorder implements RehearsalAudioRecorder {
 
   @override
   Future<void> resume() async => resumes++;
+
+  @override
+  Future<String?> stop() async {
+    stops++;
+    started = false;
+    return null;
+  }
+
+  @override
+  Future<void> deleteTemporaryFile(String? path) async {}
 
   @override
   Duration get chunkDuration => RehearsalAudioRecorder.defaultLiveChunkDuration;
@@ -212,12 +224,20 @@ void main() {
       AppStateScope(
         notifier: state,
         child: MaterialApp(
+          builder: (context, child) => AppTimingScope(
+            splashDuration: Duration.zero,
+            analysisDuration: const Duration(seconds: 10),
+            deviceCheckDuration: Duration.zero,
+            internetConnectivity: _Online(),
+            child: child!,
+          ),
           home: Builder(
             builder: (context) => Scaffold(
               body: TextButton(
                 onPressed: () => Navigator.of(context).push(
                   MaterialPageRoute<void>(
                     builder: (_) => RehearsalScreen(
+                      rehearsalClock: tester.binding.clock.stopwatch(),
                       enforceDeviceReadiness: false,
                       internetConnectivity: _Online(),
                       audioRecorder: recorder,
@@ -248,6 +268,57 @@ void main() {
     await tester.pumpAndSettle();
     return state;
   }
+
+  testWidgets(
+    'end confirmation keeps time and recording active; cancel resumes same session',
+    (tester) async {
+      final recorder = _Recorder();
+      await preview(tester, recorder, liveFeedback: false);
+      await tester.ensureVisible(find.byKey(const Key('ready_rehearsal')));
+      await tester.tap(find.byKey(const Key('ready_rehearsal')));
+      await tester.pump();
+      await tester.pump(const Duration(seconds: 3));
+      await tester.pump();
+      await tester.pump(const Duration(seconds: 4));
+      expect(find.text('00:56'), findsOneWidget);
+      await tester.ensureVisible(find.byKey(const Key('end_session')));
+      await tester.tap(find.byKey(const Key('end_session')));
+      await tester.pumpAndSettle();
+      await tester.pump(const Duration(seconds: 5));
+      expect(recorder.pauses, 0);
+      expect(recorder.stops, 0);
+      await tester.tap(find.text('Continue Rehearsal'));
+      await tester.pumpAndSettle();
+      expect(find.text('00:50'), findsOneWidget);
+      expect(recorder.starts, 1);
+      await tester.pumpWidget(const SizedBox());
+      await tester.pump();
+    },
+  );
+
+  testWidgets('confirmed end stops recording once after delayed dialog', (
+    tester,
+  ) async {
+    final recorder = _Recorder();
+    final state = await preview(tester, recorder, liveFeedback: false);
+    await tester.ensureVisible(find.byKey(const Key('ready_rehearsal')));
+    await tester.tap(find.byKey(const Key('ready_rehearsal')));
+    await tester.pump();
+    await tester.pump(const Duration(seconds: 3));
+    await tester.pump();
+    await tester.pump(const Duration(seconds: 4));
+    await tester.ensureVisible(find.byKey(const Key('end_session')));
+    await tester.tap(find.byKey(const Key('end_session')));
+    await tester.pumpAndSettle();
+    await tester.pump(const Duration(seconds: 5));
+    await tester.tap(find.byKey(const Key('confirm_end_session')));
+    await tester.pump();
+    await tester.pump();
+    expect(recorder.stops, 1);
+    expect(state.currentReport?.duration.inSeconds, 10);
+    await tester.pumpWidget(const SizedBox());
+    await tester.pump();
+  });
 
   for (final level in AmbientNoiseLevel.values) {
     testWidgets('${level.name} noise status and start behavior', (

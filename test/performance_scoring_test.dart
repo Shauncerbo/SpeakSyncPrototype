@@ -25,10 +25,15 @@ PerformanceScoringSummary _summary({
   int? cameraFacingSeconds = 45,
   int? validFaceMilliseconds = 60000,
   bool demo = false,
+  bool includePaceScore = true,
+  bool transcriptUnavailable = false,
 }) {
-  final text = transcript ?? _words(140, fillers: 2);
+  final text = transcriptUnavailable
+      ? null
+      : transcript ?? _words(140, fillers: 2);
+  final pace = SpeakingPace.fromTranscript(text, duration);
   return PerformanceScoring.evaluate(
-    pace: SpeakingPace.fromTranscript(text, duration),
+    pace: pace,
     fillers: FillerAnalysis.fromTranscript(text, duration),
     sessionDuration: duration,
     monitorPace: monitorPace,
@@ -36,6 +41,9 @@ PerformanceScoringSummary _summary({
     monitorPosture: monitorPosture,
     monitorCameraFacing: monitorCamera,
     isDemo: demo,
+    proportionalPaceScore: includePaceScore
+        ? PerformanceScoring.proportionalPaceScore(pace.wordsPerMinute)
+        : null,
     posturePercentage: posture,
     goodPostureSeconds: goodPostureSeconds,
     validPostureSeconds: validPostureSeconds,
@@ -46,12 +54,12 @@ PerformanceScoringSummary _summary({
 }
 
 void main() {
-  test('actual measurements never fabricate pending speech scores', () {
+  test('P1 is available while unresolved filler and overall remain absent', () {
     final summary = _summary();
 
-    expect(summary.pace.score, isNull);
+    expect(summary.pace.score, 100);
     expect(summary.pace.measurement, contains('140.0 WPM'));
-    expect(summary.pace.unavailableReason, contains('researcher approval'));
+    expect(summary.pace.unavailableReason, isNull);
     expect(summary.fillers.score, isNull);
     expect(summary.fillers.measurement, contains('2 detected'));
     expect(summary.fillers.unavailableReason, contains('researcher approval'));
@@ -62,6 +70,85 @@ void main() {
       summary.overall.unavailableReason,
       contains('never treated as zero'),
     );
+  });
+
+  test('P1 numerical examples use unrounded proportional values', () {
+    const cases = <(double, double)>[
+      (60, 50),
+      (80, 66.66666666666667),
+      (100, 83.33333333333334),
+      (120, 100),
+      (140, 100),
+      (160, 100),
+      (180, 88.88888888888889),
+      (200, 80),
+      (240, 66.66666666666667),
+      (320, 50),
+    ];
+    for (final entry in cases) {
+      expect(
+        PerformanceScoring.proportionalPaceScore(entry.$1),
+        closeTo(entry.$2, 1e-10),
+        reason: '${entry.$1} WPM',
+      );
+    }
+  });
+
+  test('P1 boundaries agree with final pace classifications', () {
+    for (final entry in <(double, double, String)>[
+      (119.99, 100 * (119.99 / 120), 'Slow'),
+      (120, 100, 'Target / Effective'),
+      (120.0000001, 100, 'Target / Effective'),
+      (159.9999999, 100, 'Target / Effective'),
+      (160, 100, 'Target / Effective'),
+      (160.01, 100 * (160 / 160.01), 'Fast'),
+      (.01, 100 * (.01 / 120), 'Slow'),
+      (1000000, 100 * (160 / 1000000), 'Fast'),
+    ]) {
+      expect(
+        PerformanceScoring.proportionalPaceScore(entry.$1),
+        closeTo(entry.$2, 1e-10),
+      );
+      expect(SpeakingPace.classifyWordsPerMinute(entry.$1), entry.$3);
+    }
+  });
+
+  test('P1 rejects zero, negative, missing, and non-finite rates', () {
+    for (final value in <double?>[
+      null,
+      0,
+      -1,
+      double.nan,
+      double.infinity,
+      double.negativeInfinity,
+    ]) {
+      expect(PerformanceScoring.proportionalPaceScore(value), isNull);
+      expect(SpeakingPace.classifyWordsPerMinute(value), 'Not available');
+    }
+  });
+
+  test(
+    'failed transcription and unusable recording data keep P1 unavailable',
+    () {
+      for (final summary in [
+        _summary(transcriptUnavailable: true),
+        _summary(transcript: ''),
+        _summary(transcript: '... !!! —'),
+        _summary(duration: Duration.zero),
+        _summary(duration: const Duration(seconds: -1)),
+      ]) {
+        expect(summary.pace.score, isNull);
+        expect(summary.pace.measurement, 'Not available');
+        expect(summary.overall.score, isNull);
+      }
+    },
+  );
+
+  test('missing stored P1 keeps legacy and incomplete records unavailable', () {
+    final summary = _summary(includePaceScore: false);
+    expect(summary.pace.score, isNull);
+    expect(summary.pace.unavailableReason, contains('Legacy records'));
+    expect(summary.overall.score, isNull);
   });
 
   test('documented visual category boundaries are gap-free', () {
@@ -210,9 +297,10 @@ void main() {
     expect(find.text('Posture Score'), findsOneWidget);
     expect(find.text('Camera-Facing Score'), findsOneWidget);
     expect(find.text('Overall Score'), findsOneWidget);
-    expect(find.text('Not available'), findsNWidgets(3));
-    expect(find.text('80.0 / 100'), findsOneWidget);
-    expect(find.text('75.0 / 100'), findsOneWidget);
+    expect(find.text('Not available'), findsNWidgets(2));
+    expect(find.text('100.00 / 100'), findsOneWidget);
+    expect(find.text('80.00 / 100'), findsOneWidget);
+    expect(find.text('75.00 / 100'), findsOneWidget);
     expect(
       find.textContaining('not yet academically validated'),
       findsOneWidget,

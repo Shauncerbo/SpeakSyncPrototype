@@ -77,6 +77,7 @@ void main() {
         enforceDeviceReadiness: false,
         rehearsalAudioRecorderFactory: SuccessfulRehearsalAudioRecorder.new,
         liveTranscriptionService: StubGroqTranscriptionService(),
+        rehearsalClockFactory: tester.binding.clock.stopwatch,
       ),
     );
     await tester.pump(Duration.zero);
@@ -341,7 +342,9 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.byKey(const Key('confirm_end_session')));
     await tester.pumpAndSettle();
-    expect(state.currentReport?.duration, const Duration(seconds: 10));
+    // The dialog animation occurs during the rehearsal and whole-second Hive
+    // storage rounds the 10.8-second elapsed interval up to 11 seconds.
+    expect(state.currentReport?.duration, const Duration(seconds: 11));
   });
 
   testWidgets('Countdown cancellation returns to preview and can start again', (
@@ -618,7 +621,7 @@ void main() {
     await tester.tap(find.byKey(const Key('restart_session')));
     await tester.pump(const Duration(milliseconds: 500));
     await tester.tap(find.text('Cancel'));
-    await tester.pump();
+    await tester.pumpAndSettle();
     expect(find.text('00:50'), findsOneWidget);
     await tester.pump(const Duration(seconds: 1));
     expect(find.text('00:49'), findsOneWidget);

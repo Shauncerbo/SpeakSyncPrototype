@@ -8,6 +8,7 @@ import '../models/practice_settings.dart';
 import '../models/rehearsal_session.dart';
 import '../models/speech_profile.dart';
 import '../models/user_model.dart';
+import '../services/performance_scoring.dart';
 import 'hive_box_names.dart';
 
 class StorageException implements Exception {
@@ -500,6 +501,18 @@ class HiveRepository {
     final pace = practiceSession.speakingPace;
     final fillers = practiceSession.fillerAnalysis;
     final durationSeconds = practiceSession.duration.inSeconds;
+    final expectedPaceScore =
+        practiceSession.monitorPace && !practiceSession.isDemoSession
+        ? PerformanceScoring.proportionalPaceScore(pace.wordsPerMinute)
+        : null;
+    final suppliedPaceScore = practiceSession.proportionalPaceScore;
+    if (suppliedPaceScore != null &&
+        (expectedPaceScore == null ||
+            (suppliedPaceScore - expectedPaceScore).abs() > 1e-9)) {
+      throw const StorageException(
+        'Proportional pace score does not match the final transcript WPM',
+      );
+    }
 
     final profile = profileId == null
         ? null
@@ -556,6 +569,10 @@ class HiveRepository {
       wordsPerMinute: pace.wordsPerMinute,
       // Numeric legacy inputs are not evidence of a validated scoring policy.
       paceScore: null,
+      proportionalPaceScore:
+          session.speakingPaceEnabled && !practiceSession.isDemoSession
+          ? suppliedPaceScore
+          : null,
       fillerScore: null,
       goodPostureSeconds:
           !session.bodyLanguageEnabled ||
@@ -636,6 +653,7 @@ class HiveRepository {
       duration: Duration(seconds: session.durationSeconds),
       overallScore: report.overallScore,
       paceScore: report.paceScore,
+      proportionalPaceScore: report.proportionalPaceScore,
       fillerScore: report.fillerScore,
       postureScore: report.postureScore,
       goodPostureSeconds: report.goodPostureSeconds,
@@ -757,6 +775,19 @@ class HiveRepository {
     _requireScore(report.postureScore, 'posture score');
     _requireScore(report.cameraScore, 'camera score');
     _requireScore(report.overallScore, 'overall score');
+    _requireProvisionalScore(
+      report.proportionalPaceScore,
+      'proportional pace score',
+    );
+    final proportionalPaceScore = report.proportionalPaceScore;
+    if (proportionalPaceScore != null) {
+      final expected = PerformanceScoring.proportionalPaceScore(wpm);
+      if (expected == null || (proportionalPaceScore - expected).abs() > 1e-9) {
+        throw const StorageException(
+          'Proportional pace score must match the final WPM',
+        );
+      }
+    }
     final postureSeconds = report.goodPostureSeconds;
     if (postureSeconds != null) {
       _requireNonNegative(postureSeconds, 'good-posture duration');
@@ -865,6 +896,12 @@ class HiveRepository {
   void _requireScore(int? value, String field) {
     if (value != null && (value < 0 || value > 100)) {
       throw StorageException('$field must be between 0 and 100');
+    }
+  }
+
+  void _requireProvisionalScore(double? value, String field) {
+    if (value != null && (!value.isFinite || value < 0 || value > 100)) {
+      throw StorageException('$field must be finite and between 0 and 100');
     }
   }
 
