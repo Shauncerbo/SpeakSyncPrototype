@@ -1,5 +1,9 @@
 # Phase 4B: Performance scoring proposal
 
+> Historical proposal: prior 120–160 WPM examples and approval status below
+> describe the earlier research discussion, not the active Phase 4B.3 policy.
+> See [Phase 4B.3](phase_4b3_pace_policy.md) for the current implementation.
+
 **Status: SCORING FRAMEWORK IMPLEMENTED; NUMERICAL PACE/FILLER FORMULAS, COMPLETE OVERALL SCORING, AND RANKING REMAIN NOT APPROVED AND NOT ACTIVATED.**
 
 **Implementation checkpoint:** November 21, 2026 (Asia/Manila). The app now

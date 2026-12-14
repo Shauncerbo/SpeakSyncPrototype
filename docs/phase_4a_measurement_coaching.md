@@ -1,5 +1,9 @@
 # Phase 4A: Measurement-based coaching and feedback
 
+> Historical Phase 4A record: speaking-pace and filler labels below describe the
+> earlier methodology. For the current 140–170 WPM policy, see
+> [Phase 4B.3](phase_4b3_pace_policy.md).
+
 Date: October 15, 2026 (Asia/Manila).
 
 This supplements the historical `SPEAKSYNC_SYSTEM_AUDIT.md`. Phase 4B,

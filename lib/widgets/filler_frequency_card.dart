@@ -8,9 +8,11 @@ class FillerFrequencyCard extends StatelessWidget {
     super.key,
     required this.analysis,
     this.enabled = true,
+    this.audioIncomplete = false,
   });
   final FillerAnalysis analysis;
   final bool enabled;
+  final bool audioIncomplete;
 
   @override
   Widget build(BuildContext context) {
@@ -19,6 +21,16 @@ class FillerFrequencyCard extends StatelessWidget {
         child: Padding(
           padding: EdgeInsets.all(15),
           child: Text('Filler frequency: monitoring off for this rehearsal.'),
+        ),
+      );
+    }
+    if (audioIncomplete) {
+      return const Card(
+        child: Padding(
+          padding: EdgeInsets.all(15),
+          child: Text(
+            'Filler frequency: unavailable because speech recording was interrupted.',
+          ),
         ),
       );
     }
@@ -72,11 +84,13 @@ class FillerFrequencyCard extends StatelessWidget {
               ),
             ),
             const SizedBox(width: 8),
-            Flexible(
+            Expanded(
               child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.end,
                 children: [
                   Text(
-                    rate?.toStringAsFixed(1) ?? '—',
+                    rate?.toStringAsFixed(2) ?? '—',
                     style: TextStyle(
                       color: color,
                       fontSize: 22,

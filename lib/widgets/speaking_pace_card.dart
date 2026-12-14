@@ -4,10 +4,16 @@ import '../core/app_theme.dart';
 import '../services/speaking_pace.dart';
 
 class SpeakingPaceCard extends StatelessWidget {
-  const SpeakingPaceCard({super.key, required this.pace, this.enabled = true});
+  const SpeakingPaceCard({
+    super.key,
+    required this.pace,
+    this.enabled = true,
+    this.audioIncomplete = false,
+  });
 
   final SpeakingPace pace;
   final bool enabled;
+  final bool audioIncomplete;
 
   @override
   Widget build(BuildContext context) {
@@ -19,10 +25,21 @@ class SpeakingPaceCard extends StatelessWidget {
         ),
       );
     }
+    if (audioIncomplete) {
+      return const Card(
+        child: Padding(
+          padding: EdgeInsets.all(15),
+          child: Text(
+            'Speaking Pace: unavailable because speech recording was interrupted.',
+          ),
+        ),
+      );
+    }
     final wpm = pace.wordsPerMinute;
     final color = wpm == null
         ? const Color(0xFF617085)
-        : wpm >= 120 && wpm <= 160
+        : wpm >= SpeakingPace.targetMinimumWpm &&
+              wpm <= SpeakingPace.targetMaximumWpm
         ? successGreen
         : warningOrange;
     return Card(
@@ -65,8 +82,10 @@ class SpeakingPaceCard extends StatelessWidget {
               ),
             ),
             const SizedBox(width: 8),
-            Flexible(
+            Expanded(
               child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.end,
                 children: [
                   Text(
                     wpm?.toStringAsFixed(1) ?? '—',

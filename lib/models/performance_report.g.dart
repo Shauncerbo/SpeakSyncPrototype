@@ -52,13 +52,23 @@ class PerformanceReportAdapter extends TypeAdapter<PerformanceReport> {
       validFaceAnalysisMilliseconds: fields[26] as int?,
       cameraFramingMilliseconds: (fields[27] as Map?)?.cast<String, int>(),
       proportionalPaceScore: fields[28] as double?,
+      paceScoringPolicyId: fields[29] as String?,
+      numericalFillerScore: fields[30] as double?,
+      fillerScoringPolicyId: fields[31] as String?,
+      numericalOverallScore: fields[32] as double?,
+      overallScoringPolicyId: fields[33] as String?,
+      postureAcceptableMicroseconds: fields[34] as int?,
+      postureValidMicroseconds: fields[35] as int?,
+      cameraFacingMicroseconds: fields[36] as int?,
+      cameraValidMicroseconds: fields[37] as int?,
+      speechAudioIncomplete: fields[38] as bool?,
     );
   }
 
   @override
   void write(BinaryWriter writer, PerformanceReport obj) {
     writer
-      ..writeByte(29)
+      ..writeByte(39)
       ..writeByte(0)
       ..write(obj.reportId)
       ..writeByte(1)
@@ -116,7 +126,27 @@ class PerformanceReportAdapter extends TypeAdapter<PerformanceReport> {
       ..writeByte(27)
       ..write(obj.cameraFramingMilliseconds)
       ..writeByte(28)
-      ..write(obj.proportionalPaceScore);
+      ..write(obj.proportionalPaceScore)
+      ..writeByte(29)
+      ..write(obj.paceScoringPolicyId)
+      ..writeByte(30)
+      ..write(obj.numericalFillerScore)
+      ..writeByte(31)
+      ..write(obj.fillerScoringPolicyId)
+      ..writeByte(32)
+      ..write(obj.numericalOverallScore)
+      ..writeByte(33)
+      ..write(obj.overallScoringPolicyId)
+      ..writeByte(34)
+      ..write(obj.postureAcceptableMicroseconds)
+      ..writeByte(35)
+      ..write(obj.postureValidMicroseconds)
+      ..writeByte(36)
+      ..write(obj.cameraFacingMicroseconds)
+      ..writeByte(37)
+      ..write(obj.cameraValidMicroseconds)
+      ..writeByte(38)
+      ..write(obj.speechAudioIncomplete);
   }
 
   @override

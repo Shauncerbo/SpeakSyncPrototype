@@ -18,7 +18,7 @@ void main() {
       expect(pace.wordsPerMinute, closeTo(51.75572519, 0.000001));
       expect(
         PerformanceScoring.proportionalPaceScore(pace.wordsPerMinute),
-        closeTo(43.12977099, 0.000001),
+        closeTo(36.9683751, 0.000001),
       );
       expect(fillers.total, 5);
       expect(fillers.perMinute, closeTo(2.29007634, 0.000001));

@@ -16,6 +16,7 @@ const initialPreferences = AppPreferences(
 List<PracticeSession> initialSessions() => [
   PracticeSession(
     id: 'initial-1',
+    ownerUserId: 'demo-user',
     title: 'Climate Change Speech',
     speechType: 'Persuasive',
     languageMode: 'English–Filipino',
@@ -40,6 +41,7 @@ List<PracticeSession> initialSessions() => [
   ),
   PracticeSession(
     id: 'initial-2',
+    ownerUserId: 'demo-user',
     title: 'Technology and Education',
     speechType: 'Prepared',
     languageMode: 'English',
@@ -64,6 +66,7 @@ List<PracticeSession> initialSessions() => [
   ),
   PracticeSession(
     id: 'initial-3',
+    ownerUserId: 'demo-user',
     title: 'Impromptu Practice',
     speechType: 'Impromptu',
     languageMode: 'Mixed Language',
@@ -85,6 +88,7 @@ List<PracticeSession> initialSessions() => [
   ),
   PracticeSession(
     id: 'initial-4',
+    ownerUserId: 'demo-user',
     title: 'Environmental Awareness',
     speechType: 'Prepared',
     languageMode: 'English–Bisaya',

@@ -12,6 +12,7 @@ import 'package:speaksync_prototype/services/camera_framing.dart';
 import 'package:speaksync_prototype/services/camera_framing_summary.dart';
 import 'package:speaksync_prototype/state/app_state.dart';
 import 'package:speaksync_prototype/storage/hive_repository.dart';
+import 'package:speaksync_prototype/widgets/coaching_tips_panel.dart';
 
 PracticeSession session({
   String id = 'session-coaching',
@@ -25,6 +26,7 @@ PracticeSession session({
   int? validFace,
   Map<String, int>? framing,
   bool monitoring = true,
+  bool prototype = true,
 }) => PracticeSession(
   id: id,
   title: 'Measured speech',
@@ -56,11 +58,11 @@ PracticeSession session({
   fillerCounts: const {'simulated': 999},
   coachingTips: const ['Perfect eye contact and a perfect score!'],
   recommendedPosture: 'Fixed legacy recommendation',
-  isPrototypeData: true,
+  isPrototypeData: prototype,
 );
 
 void main() {
-  for (final entry in {119: 'Slow', 161: 'Fast'}.entries) {
+  for (final entry in {139: 'Slow', 171: 'Fast'}.entries) {
     test(
       '${entry.key} final words per minute generates ${entry.value} coaching',
       () {
@@ -73,7 +75,7 @@ void main() {
     );
   }
 
-  for (final words in [120, 160]) {
+  for (final words in [140, 170]) {
     test('$words WPM in the target range needs no corrective pace tip', () {
       final value = session(words: words);
       expect(
@@ -108,8 +110,8 @@ void main() {
 
   for (final entry in {
     1: 'Very Low',
-    2: 'Low / Acceptable',
-    5: 'Low / Acceptable',
+    2: 'Low',
+    5: 'Low',
     6: 'Elevated',
     11: 'Elevated',
     12: 'High',
@@ -232,14 +234,83 @@ void main() {
       ),
     );
 
-    expect(find.text('No corrective tips'), findsOneWidget);
+    expect(find.byType(CoachingTipsPanel), findsOneWidget);
     expect(
-      find.text(
-        'No corrective coaching tip was generated from the available measurements.',
-      ),
-      findsOneWidget,
+      find.text('Measurement unavailable for this rehearsal.'),
+      findsNWidgets(4),
     );
     expect(tester.takeException(), isNull);
+  });
+
+  testWidgets(
+    'coaching shows real classifications and positive or actionable advice',
+    (tester) async {
+      final value = session(
+        words: 140,
+        posture: 100,
+        validPose: 30,
+        attention: 50,
+        validFace: 10000,
+        prototype: false,
+      );
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: SingleChildScrollView(
+              child: CoachingTipsPanel(session: value),
+            ),
+          ),
+        ),
+      );
+      expect(find.text('Speaking Pace'), findsOneWidget);
+      expect(find.text('Filler Words'), findsOneWidget);
+      expect(find.text('Posture'), findsOneWidget);
+      expect(find.text('Camera-Facing'), findsOneWidget);
+      expect(
+        find.textContaining('140.0 WPM · Target / Effective'),
+        findsOneWidget,
+      );
+      expect(
+        find.textContaining('0.00 fillers/min · Very Low'),
+        findsOneWidget,
+      );
+      expect(
+        find.textContaining('100.00% acceptable · Excellent'),
+        findsOneWidget,
+      );
+      expect(
+        find.textContaining('50.00% facing · Needs Improvement'),
+        findsOneWidget,
+      );
+      expect(find.textContaining('Try facing the camera'), findsOneWidget);
+      expect(
+        find.textContaining('Your pace was in the target range'),
+        findsOneWidget,
+      );
+      expect(find.textContaining('not eye contact'), findsNothing);
+      await tester.ensureVisible(find.text('About these tips'));
+      await tester.tap(find.text('About these tips'));
+      await tester.pumpAndSettle();
+      expect(find.textContaining('not eye contact'), findsOneWidget);
+    },
+  );
+
+  testWidgets('missing and disabled measurements never receive judgments', (
+    tester,
+  ) async {
+    final value = session(monitoring: false, prototype: false);
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: SingleChildScrollView(child: CoachingTipsPanel(session: value)),
+        ),
+      ),
+    );
+    expect(
+      find.text('Measurement unavailable for this rehearsal.'),
+      findsNWidgets(4),
+    );
+    expect(find.textContaining('Keep it up'), findsNothing);
   });
   test('measured zero posture receives advice, missing landmarks do not', () {
     expect(

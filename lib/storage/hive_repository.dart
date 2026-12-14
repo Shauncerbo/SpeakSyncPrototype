@@ -9,6 +9,8 @@ import '../models/rehearsal_session.dart';
 import '../models/speech_profile.dart';
 import '../models/user_model.dart';
 import '../services/performance_scoring.dart';
+import '../services/filler_analysis.dart';
+import '../services/speaking_pace.dart';
 import 'hive_box_names.dart';
 
 class StorageException implements Exception {
@@ -280,6 +282,16 @@ class HiveRepository {
     PracticeSettings? settings,
     String userId = AppUserIds.demo,
   }) async {
+    if (practiceSession.ownerUserId != null &&
+        practiceSession.ownerUserId != userId) {
+      throw const StorageException(
+        'A rehearsal cannot be saved for another user',
+      );
+    }
+    final existingSession = _sessions.get(practiceSession.id);
+    if (existingSession != null && existingSession.userId != userId) {
+      throw const StorageException('A session ID belongs to another user');
+    }
     if (getPerformanceReportBySessionId(practiceSession.id) != null) {
       return false;
     }
@@ -335,6 +347,43 @@ class HiveRepository {
       result.add(_toPracticeSession(session, report));
     }
     return result;
+  }
+
+  /// Topic history also includes session records that have no saved report.
+  /// They are never marked as completed or given synthesized measurements.
+  List<PracticeSession> getTopicHistory(String userId) {
+    return getAllRehearsalSessions(userId).map((session) {
+      final report = getPerformanceReportBySessionId(session.sessionId);
+      if (report != null) return _toPracticeSession(session, report);
+      final profile = session.speechProfileId == null
+          ? null
+          : _speechProfiles.get(session.speechProfileId);
+      final ownedProfile = profile?.userId == userId ? profile : null;
+      return PracticeSession(
+        id: session.sessionId,
+        ownerUserId: session.userId,
+        isIncompleteRehearsal: true,
+        title: session.speechTitle,
+        speechType: session.speechType,
+        languageMode: session.languageMode,
+        dateTime: session.sessionDate,
+        duration: Duration(seconds: session.durationSeconds),
+        overallScore: null,
+        paceScore: null,
+        fillerScore: null,
+        postureScore: null,
+        attentionScore: null,
+        fillerCounts: const {},
+        coachingTips: const [],
+        isPrototypeData: false,
+        monitorPace: session.speakingPaceEnabled,
+        monitorFillers: session.fillerWordEnabled,
+        monitorBodyLanguage: session.bodyLanguageEnabled,
+        monitorCameraAttention: session.cameraAttentionEnabled,
+        referenceScript: ownedProfile?.speechContent,
+        referenceDocumentName: ownedProfile?.sourceDocumentName,
+      );
+    }).toList();
   }
 
   Future<void> seedDemoDataOnce({
@@ -485,6 +534,12 @@ class HiveRepository {
     required String userId,
   }) {
     _requireId(practiceSession.id, 'sessionId');
+    if (practiceSession.ownerUserId != null &&
+        practiceSession.ownerUserId != userId) {
+      throw const StorageException(
+        'A rehearsal cannot be saved for another user',
+      );
+    }
     _requireNonNegative(practiceSession.duration.inSeconds, 'duration');
     final now = DateTime.now();
     final referenceScript = practiceSession.speechType == 'Impromptu'
@@ -506,6 +561,55 @@ class HiveRepository {
         ? PerformanceScoring.proportionalPaceScore(pace.wordsPerMinute)
         : null;
     final suppliedPaceScore = practiceSession.proportionalPaceScore;
+    final suppliedOverallScore = practiceSession.numericalOverallScore;
+    if (suppliedOverallScore != null &&
+        (practiceSession.isPrototypeData ||
+            practiceSession.overallScoringPolicyId !=
+                PerformanceScoringPolicy.overallId ||
+            practiceSession.performanceScoring.overall.score == null)) {
+      throw const StorageException(
+        'Overall score requires four consistent, policy-compatible components and precise visual evidence',
+      );
+    }
+    final suppliedFillerScore = practiceSession.numericalFillerScore;
+    if (practiceSession.speechAudioIncomplete == true &&
+        (suppliedPaceScore != null ||
+            suppliedFillerScore != null ||
+            suppliedOverallScore != null)) {
+      throw const StorageException(
+        'Interrupted speech capture cannot produce speech or overall scores',
+      );
+    }
+    if (suppliedFillerScore != null) {
+      final expected = PerformanceScoring.finalFillerScore(
+        fillers,
+        practiceSession.duration,
+        enabled:
+            practiceSession.monitorFillers &&
+            !practiceSession.isDemoSession &&
+            !practiceSession.isPrototypeData,
+      );
+      if (practiceSession.fillerScoringPolicyId !=
+              PerformanceScoringPolicy.fillerId ||
+          expected == null ||
+          !suppliedFillerScore.isFinite ||
+          (suppliedFillerScore - expected).abs() > 1e-9 ||
+          !PerformanceScoring.fillerCountsMatch(
+            fillers.counts,
+            practiceSession.fillerCounts,
+          )) {
+        throw const StorageException(
+          'Numerical filler score requires consistent final transcript measurements and current policy',
+        );
+      }
+    }
+    if (suppliedPaceScore != null &&
+        practiceSession.paceScoringPolicyId !=
+            PerformanceScoringPolicy.currentId) {
+      throw const StorageException(
+        'A new P1 score requires the current pace policy identifier',
+      );
+    }
     if (suppliedPaceScore != null &&
         (expectedPaceScore == null ||
             (suppliedPaceScore - expectedPaceScore).abs() > 1e-9)) {
@@ -566,14 +670,35 @@ class HiveRepository {
       reportId: 'report-${practiceSession.id}',
       sessionId: practiceSession.id,
       totalWords: pace.totalWords,
-      wordsPerMinute: pace.wordsPerMinute,
+      wordsPerMinute: practiceSession.speechAudioIncomplete == true
+          ? null
+          : pace.wordsPerMinute,
       // Numeric legacy inputs are not evidence of a validated scoring policy.
       paceScore: null,
       proportionalPaceScore:
           session.speakingPaceEnabled && !practiceSession.isDemoSession
           ? suppliedPaceScore
           : null,
+      paceScoringPolicyId:
+          session.speakingPaceEnabled &&
+              !practiceSession.isDemoSession &&
+              suppliedPaceScore != null
+          ? practiceSession.paceScoringPolicyId
+          : null,
       fillerScore: null,
+      numericalFillerScore:
+          session.fillerWordEnabled &&
+              !practiceSession.isDemoSession &&
+              !practiceSession.isPrototypeData
+          ? suppliedFillerScore
+          : null,
+      fillerScoringPolicyId:
+          session.fillerWordEnabled &&
+              !practiceSession.isDemoSession &&
+              !practiceSession.isPrototypeData &&
+              suppliedFillerScore != null
+          ? practiceSession.fillerScoringPolicyId
+          : null,
       goodPostureSeconds:
           !session.bodyLanguageEnabled ||
               practiceSession.postureAnalysisUnavailable
@@ -600,6 +725,23 @@ class HiveRepository {
           ? practiceSession.validFaceAnalysisMilliseconds
           : null,
       overallScore: null,
+      speechAudioIncomplete: practiceSession.speechAudioIncomplete,
+      numericalOverallScore: suppliedOverallScore,
+      overallScoringPolicyId: suppliedOverallScore == null
+          ? null
+          : practiceSession.overallScoringPolicyId,
+      postureAcceptableMicroseconds: session.bodyLanguageEnabled
+          ? practiceSession.postureAcceptableMicroseconds
+          : null,
+      postureValidMicroseconds: session.bodyLanguageEnabled
+          ? practiceSession.postureValidMicroseconds
+          : null,
+      cameraFacingMicroseconds: session.cameraAttentionEnabled
+          ? practiceSession.cameraFacingMicroseconds
+          : null,
+      cameraValidMicroseconds: session.cameraAttentionEnabled
+          ? practiceSession.cameraValidMicroseconds
+          : null,
       coachingTips: List<String>.from(
         practiceSession.measuredCoachingTipsFor(
           includePace: session.speakingPaceEnabled,
@@ -646,15 +788,27 @@ class HiveRepository {
   ) {
     return PracticeSession(
       id: session.sessionId,
+      ownerUserId: session.userId,
+      isStoredRehearsal: true,
       title: session.speechTitle,
       speechType: session.speechType,
       languageMode: session.languageMode,
       dateTime: session.sessionDate,
       duration: Duration(seconds: session.durationSeconds),
       overallScore: report.overallScore,
+      speechAudioIncomplete: report.speechAudioIncomplete,
+      numericalOverallScore: report.numericalOverallScore,
+      overallScoringPolicyId: report.overallScoringPolicyId,
+      postureAcceptableMicroseconds: report.postureAcceptableMicroseconds,
+      postureValidMicroseconds: report.postureValidMicroseconds,
+      cameraFacingMicroseconds: report.cameraFacingMicroseconds,
+      cameraValidMicroseconds: report.cameraValidMicroseconds,
       paceScore: report.paceScore,
       proportionalPaceScore: report.proportionalPaceScore,
+      paceScoringPolicyId: report.paceScoringPolicyId,
       fillerScore: report.fillerScore,
+      numericalFillerScore: report.numericalFillerScore,
+      fillerScoringPolicyId: report.fillerScoringPolicyId,
       postureScore: report.postureScore,
       goodPostureSeconds: report.goodPostureSeconds,
       validPostureSeconds: report.validPostureSeconds,
@@ -772,15 +926,83 @@ class HiveRepository {
     }
     _requireScore(report.paceScore, 'pace score');
     _requireScore(report.fillerScore, 'filler score');
+    _requireProvisionalScore(
+      report.numericalFillerScore,
+      'numerical filler score',
+    );
+    if (report.numericalFillerScore != null) {
+      final session = _sessions.get(report.sessionId)!;
+      final duration = Duration(seconds: session.durationSeconds);
+      final fillers = FillerAnalysis.fromTranscript(
+        report.textTranscript,
+        duration,
+      );
+      final expected = PerformanceScoring.finalFillerScore(
+        fillers,
+        duration,
+        enabled:
+            session.fillerWordEnabled &&
+            !session.sessionId.startsWith('initial-') &&
+            !report.isPrototypeData,
+      );
+      if (report.fillerScoringPolicyId != PerformanceScoringPolicy.fillerId ||
+          expected == null ||
+          report.totalWords !=
+              SpeakingPace.fromTranscript(
+                report.textTranscript,
+                duration,
+              ).totalWords ||
+          (report.numericalFillerScore! - expected).abs() > 1e-9 ||
+          !PerformanceScoring.fillerCountsMatch(
+            fillers.counts,
+            report.fillerCounts,
+          )) {
+        throw const StorageException(
+          'Numerical filler score must match the final transcript, duration, and current policy',
+        );
+      }
+    }
     _requireScore(report.postureScore, 'posture score');
     _requireScore(report.cameraScore, 'camera score');
     _requireScore(report.overallScore, 'overall score');
+    if (report.speechAudioIncomplete == true &&
+        (report.wordsPerMinute != null ||
+            report.proportionalPaceScore != null ||
+            report.numericalFillerScore != null ||
+            report.numericalOverallScore != null)) {
+      throw const StorageException(
+        'Interrupted speech capture cannot produce speech or overall scores',
+      );
+    }
+    _requireProvisionalScore(
+      report.numericalOverallScore,
+      'numerical overall score',
+    );
+    if (report.numericalOverallScore != null) {
+      final session = _sessions.get(report.sessionId)!;
+      if (report.isPrototypeData ||
+          report.overallScoringPolicyId != PerformanceScoringPolicy.overallId ||
+          _toPracticeSession(
+                session,
+                report,
+              ).performanceScoring.overall.score ==
+              null) {
+        throw const StorageException(
+          'Overall score requires four consistent, policy-compatible components and precise visual evidence',
+        );
+      }
+    }
     _requireProvisionalScore(
       report.proportionalPaceScore,
       'proportional pace score',
     );
     final proportionalPaceScore = report.proportionalPaceScore;
     if (proportionalPaceScore != null) {
+      if (report.paceScoringPolicyId != PerformanceScoringPolicy.currentId) {
+        throw const StorageException(
+          'A new P1 score requires the current pace policy identifier',
+        );
+      }
       final expected = PerformanceScoring.proportionalPaceScore(wpm);
       if (expected == null || (proportionalPaceScore - expected).abs() > 1e-9) {
         throw const StorageException(

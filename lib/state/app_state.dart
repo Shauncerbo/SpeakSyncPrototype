@@ -28,6 +28,7 @@ class AppState extends ChangeNotifier {
   List<PracticeSession> _sessions;
   AppPreferences _preferences;
   String? _activeUserId;
+  int _accountGeneration = 0;
   User? _currentUserProfile;
   bool _isLoading;
   bool _tutorialCompleted = true;
@@ -36,6 +37,18 @@ class AppState extends ChangeNotifier {
   PracticeSession? currentReport;
 
   List<PracticeSession> get sessions => List.unmodifiable(_sessions);
+
+  /// Topic views include incomplete saved session records without affecting
+  /// completed-session totals, charts, or the general report history.
+  List<PracticeSession> get topicHistory {
+    final userId = _activeUserId;
+    if (userId == null) return const [];
+    final repository = _repository;
+    return repository == null
+        ? sessions
+        : List.unmodifiable(repository.getTopicHistory(userId));
+  }
+
   AppPreferences get preferences => _preferences;
   String? get activeUserId => _activeUserId;
   User? get currentUserProfile => _currentUserProfile;
@@ -46,6 +59,7 @@ class AppState extends ChangeNotifier {
   bool get shouldShowFirstLoginTutorial =>
       hasAuthenticatedUser && !_tutorialCompleted;
   String? get storageError => _storageError;
+  bool get hasPersistentStorage => _repository != null;
 
   Future<void> initialize() async {
     final repository = _repository;
@@ -115,6 +129,9 @@ class AppState extends ChangeNotifier {
 
     // Clear the previous account synchronously before any storage work so its
     // sessions can never flash while another account is being activated.
+    final generation = ++_accountGeneration;
+    bool isCurrent() =>
+        generation == _accountGeneration && _activeUserId == normalizedUserId;
     _activeUserId = normalizedUserId;
     _currentUserProfile = null;
     _sessions = [];
@@ -158,28 +175,35 @@ class AppState extends ChangeNotifier {
           createdAt: DateTime.now(),
         );
         await repository.saveUserProfile(profile);
+        if (!isCurrent()) return;
       }
       var userPreferences = repository.getPreferences(normalizedUserId);
       if (userPreferences == null) {
         userPreferences = initialPreferences.copyWith(userId: normalizedUserId);
         await repository.savePreferences(userPreferences);
+        if (!isCurrent()) return;
       }
+      if (!isCurrent()) return;
       _currentUserProfile = profile;
       _preferences = userPreferences;
       _sessions = repository.getPracticeSessions(normalizedUserId);
       _tutorialCompleted = repository.hasCompletedTutorial(normalizedUserId);
       _storageError = null;
     } catch (error) {
+      if (!isCurrent()) return;
       _sessions = [];
       _storageError = error.toString();
       rethrow;
     } finally {
-      _isLoading = false;
-      notifyListeners();
+      if (isCurrent()) {
+        _isLoading = false;
+        notifyListeners();
+      }
     }
   }
 
   void clearAuthenticatedUser() {
+    _accountGeneration++;
     _activeUserId = null;
     _currentUserProfile = null;
     _sessions = [];
@@ -257,6 +281,14 @@ class AppState extends ChangeNotifier {
     if (report == null || _sessions.any((item) => item.id == report.id)) {
       return false;
     }
+    final userId = _activeUserId;
+    if (userId == null ||
+        (report.ownerUserId != null && report.ownerUserId != userId)) {
+      throw const StorageException(
+        'Sign in as the rehearsal owner before saving',
+      );
+    }
+    final generation = _accountGeneration;
     final repository = _repository;
     if (repository == null) {
       _sessions = [report, ..._sessions];
@@ -265,30 +297,30 @@ class AppState extends ChangeNotifier {
     }
 
     try {
-      final userId = _activeUserId;
-      if (userId == null) {
-        throw const StorageException(
-          'Sign in before saving a rehearsal report',
-        );
-      }
       final saved = await repository.saveCompletedRehearsal(
         practiceSession: report,
         settings: currentSetup,
         userId: userId,
       );
+      if (generation != _accountGeneration || _activeUserId != userId) {
+        return saved;
+      }
       _sessions = repository.getPracticeSessions(userId);
       _storageError = null;
       notifyListeners();
       return saved;
     } catch (error) {
-      _storageError = error.toString();
-      notifyListeners();
+      if (generation == _accountGeneration && _activeUserId == userId) {
+        _storageError = error.toString();
+        notifyListeners();
+      }
       rethrow;
     }
   }
 
   Future<void> updatePreferences(AppPreferences preferences) async {
     final activeUserId = _activeUserId;
+    final generation = _accountGeneration;
     if (activeUserId != null && preferences.userId != activeUserId) {
       throw const StorageException(
         'Preferences cannot be saved for another user',
@@ -299,11 +331,16 @@ class AppState extends ChangeNotifier {
     notifyListeners();
     try {
       await _repository?.savePreferences(preferences);
-      _storageError = null;
+      if (generation != _accountGeneration || _activeUserId != activeUserId) {
+        return;
+      }
+      if (_repository != null) _storageError = null;
     } catch (error) {
-      _preferences = previous;
-      _storageError = error.toString();
-      notifyListeners();
+      if (generation == _accountGeneration && _activeUserId == activeUserId) {
+        _preferences = previous;
+        _storageError = error.toString();
+        notifyListeners();
+      }
       rethrow;
     }
   }

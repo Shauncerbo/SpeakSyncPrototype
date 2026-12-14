@@ -8,6 +8,7 @@ import '../widgets/common_widgets.dart';
 import '../widgets/speaking_pace_card.dart';
 import '../widgets/filler_frequency_card.dart';
 import '../widgets/performance_scoring_panel.dart';
+import '../widgets/coaching_tips_panel.dart';
 import 'practice_flow.dart';
 
 class ProgressScreen extends StatelessWidget {
@@ -17,7 +18,10 @@ class ProgressScreen extends StatelessWidget {
   Widget build(BuildContext context) {
     final state = AppStateScope.of(context);
     final sessions = state.sessions;
-    final topicGroups = TopicAttemptTracking.groupSessions(sessions);
+    final topicGroups = TopicAttemptTracking.groupSessions(
+      state.topicHistory,
+      userId: state.activeUserId,
+    );
     final chronologicalSessions = [...sessions]
       ..sort((a, b) => b.dateTime.compareTo(a.dateTime));
     final latestSession = chronologicalSessions.isEmpty
@@ -251,25 +255,26 @@ class _ProgressInsightCard extends StatelessWidget {
   }
 }
 
-// Retained for the future validated cross-session scoring view.
-// ignore: unused_element
 class _RankingCard extends StatelessWidget {
   const _RankingCard({
     required this.rank,
     required this.session,
     required this.isBest,
+    required this.attemptNumber,
     required this.onTap,
   });
 
   final int rank;
   final PracticeSession session;
   final bool isBest;
+  final int attemptNumber;
   final VoidCallback onTap;
 
   @override
   Widget build(BuildContext context) {
     final highlight = isBest ? warningOrange : primaryBlue;
     return Card(
+      key: Key('ranked_attempt_${session.id}'),
       margin: EdgeInsets.zero,
       elevation: isBest ? 2 : 0,
       shape: RoundedRectangleBorder(
@@ -319,7 +324,7 @@ class _RankingCard extends StatelessWidget {
                           borderRadius: BorderRadius.circular(20),
                         ),
                         child: const Text(
-                          'BEST REHEARSAL',
+                          'BEST ATTEMPT',
                           style: TextStyle(
                             color: Color(0xFF9A5B00),
                             fontSize: 10,
@@ -331,7 +336,7 @@ class _RankingCard extends StatelessWidget {
                       const SizedBox(height: 5),
                     ],
                     Text(
-                      session.title,
+                      'Attempt $attemptNumber',
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                       style: const TextStyle(
@@ -358,7 +363,8 @@ class _RankingCard extends StatelessWidget {
                 crossAxisAlignment: CrossAxisAlignment.end,
                 children: [
                   Text(
-                    session.validatedOverallScore?.toString() ?? 'Not scored',
+                    session.rankableOverallScore?.toStringAsFixed(2) ??
+                        'Unavailable',
                     style: TextStyle(
                       color: highlight,
                       fontSize: 24,
@@ -463,6 +469,27 @@ class TopicAttemptsScreen extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final state = AppStateScope.of(context);
+    if (state.activeUserId == null ||
+        state.activeUserId != this.group.ownerUserId) {
+      return const Scaffold(
+        body: Center(
+          child: Text('This topic is unavailable for the current account.'),
+        ),
+      );
+    }
+    final matches = TopicAttemptTracking.groupSessions(
+      state.topicHistory,
+      userId: state.activeUserId,
+    ).where((item) => item.key == this.group.key);
+    if (matches.isEmpty) {
+      return const Scaffold(
+        body: Center(
+          child: Text('No saved attempts are available for this topic.'),
+        ),
+      );
+    }
+    final group = matches.single;
     final bestAttempt = group.bestAttempt;
     final bestAttemptNumber = bestAttempt == null
         ? null
@@ -487,7 +514,7 @@ class TopicAttemptsScreen extends StatelessWidget {
                 ),
                 const SizedBox(height: 6),
                 Text(
-                  '${group.speechType} • ${group.attempts.length} completed ${group.attempts.length == 1 ? 'attempt' : 'attempts'}',
+                  '${group.speechType} • ${group.attempts.length} recorded ${group.attempts.length == 1 ? 'attempt' : 'attempts'} • ${group.rankedAttempts.length} eligible',
                   style: const TextStyle(color: Color(0xFF617085)),
                 ),
                 const SizedBox(height: 20),
@@ -497,12 +524,43 @@ class TopicAttemptsScreen extends StatelessWidget {
                       : Icons.info_outline_rounded,
                   title: group.rankingAvailable
                       ? 'Best Attempt: Attempt $bestAttemptNumber'
+                      : group.rankedAttempts.length == 1
+                      ? 'One eligible attempt'
                       : 'Ranking unavailable',
                   message: group.rankingAvailable
-                      ? 'Highest validated Overall Performance Score: ${bestAttempt!.validatedOverallScore}.'
+                      ? 'Highest provisional Overall Score: ${bestAttempt!.rankableOverallScore!.toStringAsFixed(2)}. Limited visual coverage may affect comparisons.'
+                      : group.rankedAttempts.length == 1
+                      ? 'Complete another eligible attempt to compare scores.'
                       : 'Ranking unavailable until valid scores are available.',
                   color: group.rankingAvailable ? warningOrange : primaryBlue,
                 ),
+                if (group.rankingAvailable) ...[
+                  const SizedBox(height: 24),
+                  const SectionHeader('Provisional ranking'),
+                  const SizedBox(height: 6),
+                  const Text(
+                    'Individual comparison only. Results and visual coverage are not academically validated.',
+                    style: TextStyle(color: Color(0xFF617085), fontSize: 12),
+                  ),
+                  const SizedBox(height: 10),
+                  ...group.rankedAttempts.indexed.map(
+                    (entry) => Padding(
+                      padding: const EdgeInsets.only(bottom: 10),
+                      child: _RankingCard(
+                        rank: entry.$1 + 1,
+                        session: entry.$2,
+                        attemptNumber: group.attemptNumberFor(entry.$2.id),
+                        isBest: bestAttempt?.id == entry.$2.id,
+                        onTap: () => Navigator.of(context).push(
+                          MaterialPageRoute<void>(
+                            builder: (_) =>
+                                SessionDetailsScreen(session: entry.$2),
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                ],
                 const SizedBox(height: 26),
                 const SectionHeader('Improvement'),
                 const SizedBox(height: 10),
@@ -655,12 +713,13 @@ class _TopicAttemptCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final pace = session.monitorPace
+    final pace = session.monitorPace && session.speechAudioIncomplete != true
         ? session.speakingPace.wordsPerMinute
         : null;
     final fillerAnalysis = session.fillerAnalysis;
     final fillersAvailable =
         session.monitorFillers &&
+        session.speechAudioIncomplete != true &&
         fillerAnalysis.hasTranscript &&
         fillerAnalysis.perMinute != null;
     return Card(
@@ -695,6 +754,8 @@ class _TopicAttemptCard extends StatelessWidget {
                     ),
                   ),
                   if (isLatest) const _AttemptBadge(label: 'LATEST'),
+                  if (session.isIncompleteRehearsal)
+                    const _AttemptBadge(label: 'INCOMPLETE'),
                   if (isBest) ...[
                     const SizedBox(width: 6),
                     const _AttemptBadge(label: 'BEST ATTEMPT', best: true),
@@ -713,6 +774,12 @@ class _TopicAttemptCard extends StatelessWidget {
                 spacing: 8,
                 runSpacing: 8,
                 children: [
+                  _AttemptMetric(
+                    label: 'Overall',
+                    value:
+                        session.provisionalOverallScore?.toStringAsFixed(2) ??
+                        'Unavailable',
+                  ),
                   _AttemptMetric(
                     label: 'Pace',
                     value: !session.monitorPace
@@ -747,6 +814,14 @@ class _TopicAttemptCard extends StatelessWidget {
                   ),
                 ],
               ),
+              if (session.speechAudioIncomplete == null &&
+                  session.provisionalOverallScore != null) ...[
+                const SizedBox(height: 8),
+                const Text(
+                  'Not rankable: recording completeness was not recorded.',
+                  style: TextStyle(color: Color(0xFF617085), fontSize: 12),
+                ),
+              ],
             ],
           ),
         ),
@@ -821,6 +896,16 @@ class SessionDetailsScreen extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    if (session.ownerUserId != null) {
+      final state = AppStateScope.of(context);
+      if (session.ownerUserId != state.activeUserId) {
+        return const Scaffold(
+          body: Center(
+            child: Text('This report is unavailable for the current account.'),
+          ),
+        );
+      }
+    }
     final fillerAnalysis = session.fillerAnalysis;
     final fillers = fillerAnalysis.counts.entries.where(
       (entry) => session.monitorFillers && entry.value > 0,
@@ -837,7 +922,7 @@ class SessionDetailsScreen extends StatelessWidget {
                   child: Column(
                     children: [
                       ScoreRing(
-                        score: session.validatedOverallScore,
+                        score: session.provisionalOverallScore,
                         size: 140,
                       ),
                       const SizedBox(height: 18),
@@ -869,16 +954,48 @@ class SessionDetailsScreen extends StatelessWidget {
                   ),
                 ),
                 const SizedBox(height: 30),
+                if (session.isIncompleteRehearsal) ...[
+                  const InfoBanner(
+                    icon: Icons.info_outline_rounded,
+                    title: 'Incomplete rehearsal',
+                    message:
+                        'No completed report was saved for this attempt. It cannot be ranked.',
+                  ),
+                  const SizedBox(height: 14),
+                ],
                 const SectionHeader('Measured feedback'),
                 const SizedBox(height: 12),
                 SpeakingPaceCard(
                   pace: session.speakingPace,
                   enabled: session.monitorPace,
+                  audioIncomplete: session.speechAudioIncomplete == true,
                 ),
                 FillerFrequencyCard(
                   analysis: fillerAnalysis,
                   enabled: session.monitorFillers,
+                  audioIncomplete: session.speechAudioIncomplete == true,
                 ),
+                if (session.speechAudioIncomplete == true) ...[
+                  const SizedBox(height: 10),
+                  const InfoBanner(
+                    icon: Icons.mic_off_outlined,
+                    title: 'Incomplete speech recording',
+                    message:
+                        'The microphone was muted or the app was backgrounded. The transcript may omit speech; pace, filler, and overall scores are unavailable.',
+                  ),
+                ],
+                if (session.speechAudioIncomplete == null &&
+                    session.provisionalOverallScore != null) ...[
+                  const SizedBox(height: 10),
+                  const InfoBanner(
+                    icon: Icons.info_outline_rounded,
+                    title: 'Recording completeness unknown',
+                    message:
+                        'This older report did not record whether speech capture was interrupted. Its existing score is not eligible for ranking.',
+                  ),
+                ],
+                const SizedBox(height: 10),
+                VisualCoverageBanner(session: session),
                 _DetailScore(
                   label: 'Acceptable posture time (prototype thresholds)',
                   value: session.measuredPosturePercentage,
@@ -888,11 +1005,15 @@ class SessionDetailsScreen extends StatelessWidget {
                   value: session.measuredAttentionPercentage,
                 ),
                 const SizedBox(height: 14),
-                const SectionHeader('Provisional scoring'),
+                const SectionHeader('Performance Scores'),
                 const SizedBox(height: 12),
                 ProvisionalScoringPanel(summary: session.performanceScoring),
                 const SizedBox(height: 26),
-                const SectionHeader('Filler frequencies'),
+                SectionHeader(
+                  session.speechAudioIncomplete == true
+                      ? 'Observed fillers in partial transcript'
+                      : 'Filler frequencies',
+                ),
                 const SizedBox(height: 12),
                 Card(
                   child: Padding(
@@ -978,24 +1099,7 @@ class SessionDetailsScreen extends StatelessWidget {
                 const SizedBox(height: 26),
                 const SectionHeader('Coaching tips'),
                 const SizedBox(height: 12),
-                if (session.measuredCoachingTips.isEmpty)
-                  const InfoBanner(
-                    icon: Icons.check_circle_outline_rounded,
-                    title: 'No corrective tips',
-                    message:
-                        'No corrective coaching tip was generated from the available measurements.',
-                  )
-                else
-                  ...session.measuredCoachingTips.map(
-                    (tip) => Padding(
-                      padding: const EdgeInsets.only(bottom: 10),
-                      child: InfoBanner(
-                        icon: Icons.lightbulb_outline_rounded,
-                        title: 'Focus point',
-                        message: tip,
-                      ),
-                    ),
-                  ),
+                CoachingTipsPanel(session: session),
                 const SizedBox(height: 18),
                 FilledButton.icon(
                   key: const Key('practice_topic_again_details'),

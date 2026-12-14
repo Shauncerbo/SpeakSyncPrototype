@@ -16,12 +16,12 @@ void main() {
     expect(pace.classification, 'Target / Effective');
   });
 
-  test('Classifies the exact 120 and 160 WPM boundaries', () {
+  test('Classifies the exact 140 and 170 WPM boundaries', () {
     for (final entry in {
-      119: 'Slow',
-      120: 'Target / Effective',
-      160: 'Target / Effective',
-      161: 'Fast',
+      139: 'Slow',
+      140: 'Target / Effective',
+      170: 'Target / Effective',
+      171: 'Fast',
     }.entries) {
       expect(
         SpeakingPace.fromTranscript(
@@ -33,7 +33,7 @@ void main() {
     }
     expect(
       SpeakingPace.fromTranscript(
-        words(160),
+        words(170),
         const Duration(milliseconds: 59999),
       ).classification,
       'Fast',

@@ -5,19 +5,20 @@ import 'speaking_pace.dart';
 /// provisional and are not academically validated.
 ///
 /// P1 proportional pace scoring is researcher-approved for prototype use.
-/// Filler point conversion remains unconfigured pending researcher approval.
+/// The P1 and bounded-linear filler rules are researcher-designed prototypes.
 class PerformanceScoringPolicy {
+  static const currentId = 'phase4b3.p1-proportional-v2';
+  static const fillerId = 'phase4c.filler-bounded-linear-v1';
+  static const overallId = 'phase4d1.overall-weighted-v1';
+  static const overallMinimumPostureSeconds = 3;
+  static const overallMinimumFaceMilliseconds = 3000;
   const PerformanceScoringPolicy({
-    this.id = 'phase4b.p1-proportional-v1',
-    this.fillerFormula,
-    this.fillerFormulaDescription,
+    this.id = currentId,
     this.minimumValidPostureSeconds = 3,
     this.minimumValidFaceMilliseconds = 3000,
   });
 
   final String id;
-  final double Function(double fillersPerMinute)? fillerFormula;
-  final String? fillerFormulaDescription;
 
   /// Existing operational data-availability floors. These are not claims that
   /// three seconds is sufficient evidence for academic grading.
@@ -53,6 +54,7 @@ class PerformanceScoringSummary {
     required this.posture,
     required this.cameraFacing,
     required this.overall,
+    required this.candidateOverall,
   });
 
   final String policyId;
@@ -61,6 +63,9 @@ class PerformanceScoringSummary {
   final ProvisionalComponentScore posture;
   final ProvisionalComponentScore cameraFacing;
   final ProvisionalComponentScore overall;
+
+  /// Internal calculation for a new report; it is not a saved/displayed score.
+  final double? candidateOverall;
 
   List<ProvisionalComponentScore> get components => [
     pace,
@@ -87,7 +92,19 @@ class PerformanceScoring {
     required bool monitorPosture,
     required bool monitorCameraFacing,
     required bool isDemo,
+    bool isPrototype = false,
+    bool speechAudioIncomplete = false,
     double? proportionalPaceScore,
+    String? paceScoringPolicyId,
+    double? numericalFillerScore,
+    String? fillerScoringPolicyId,
+    Map<String, int>? storedFillerCounts,
+    double? numericalOverallScore,
+    String? overallScoringPolicyId,
+    int? postureAcceptableMicroseconds,
+    int? postureValidMicroseconds,
+    int? cameraFacingMicroseconds,
+    int? cameraValidMicroseconds,
     int? posturePercentage,
     int? goodPostureSeconds,
     int? validPostureSeconds,
@@ -102,18 +119,25 @@ class PerformanceScoring {
       enabled: monitorPace,
       isDemo: isDemo,
       storedScore: proportionalPaceScore,
+      storedPolicyId: paceScoringPolicyId,
+      speechAudioIncomplete: speechAudioIncomplete,
     );
     final fillerResult = _fillers(
       fillers: fillers,
       duration: sessionDuration,
       enabled: monitorFillers,
       isDemo: isDemo,
-      policy: policy,
+      storedScore: numericalFillerScore,
+      storedPolicyId: fillerScoringPolicyId,
+      storedCounts: storedFillerCounts,
+      speechAudioIncomplete: speechAudioIncomplete,
     );
     final postureResult = _posture(
       percentage: posturePercentage,
       acceptableSeconds: goodPostureSeconds,
       validSeconds: validPostureSeconds,
+      acceptableMicroseconds: postureAcceptableMicroseconds,
+      validMicroseconds: postureValidMicroseconds,
       duration: sessionDuration,
       enabled: monitorPosture,
       isDemo: isDemo,
@@ -123,34 +147,50 @@ class PerformanceScoring {
       percentage: cameraFacingPercentage,
       facingSeconds: cameraFacingSeconds,
       validMilliseconds: validFaceMilliseconds,
+      facingMicroseconds: cameraFacingMicroseconds,
+      validMicroseconds: cameraValidMicroseconds,
       duration: sessionDuration,
       enabled: monitorCameraFacing,
       isDemo: isDemo,
       policy: policy,
     );
-    final overallValue = weightedOverall(
-      pace: paceResult.score,
-      fillers: fillerResult.score,
-      posture: postureResult.score,
-      cameraFacing: cameraResult.score,
-    );
-    final unavailable = [
-      if (!paceResult.isAvailable) 'Pace Score',
-      if (!fillerResult.isAvailable) 'Filler Score',
-      if (!postureResult.isAvailable) 'Posture Score',
-      if (!cameraResult.isAvailable) 'Camera-Facing Score',
-    ];
+    final hasPreciseVisualEvidence =
+        postureAcceptableMicroseconds != null &&
+        postureValidMicroseconds != null &&
+        cameraFacingMicroseconds != null &&
+        cameraValidMicroseconds != null;
+    final compatiblePolicy =
+        policy.id == PerformanceScoringPolicy.currentId &&
+        policy.minimumValidPostureSeconds ==
+            PerformanceScoringPolicy.overallMinimumPostureSeconds &&
+        policy.minimumValidFaceMilliseconds ==
+            PerformanceScoringPolicy.overallMinimumFaceMilliseconds;
+    final candidate =
+        !isPrototype && !isDemo && compatiblePolicy && hasPreciseVisualEvidence
+        ? weightedOverall(
+            pace: paceResult.score,
+            fillers: fillerResult.score,
+            posture: postureResult.score,
+            cameraFacing: cameraResult.score,
+          )
+        : null;
+    final validStored =
+        candidate != null &&
+        numericalOverallScore != null &&
+        overallScoringPolicyId == PerformanceScoringPolicy.overallId &&
+        _validScore(numericalOverallScore) &&
+        (candidate - numericalOverallScore).abs() <= 1e-9;
     final overall = ProvisionalComponentScore(
-      label: 'Overall Score',
-      score: overallValue,
-      measurement: overallValue == null
-          ? 'Incomplete four-component score set'
-          : '${_oneDecimal(overallValue)} out of 100',
+      label: 'Overall Performance Score',
+      score: validStored ? numericalOverallScore : null,
+      measurement: validStored
+          ? 'Complete, provisional four-component result'
+          : 'Four-component result unavailable',
       calculation:
           '(Pace × 25%) + (Filler × 30%) + (Posture × 25%) + (Camera-Facing × 20%)',
-      unavailableReason: overallValue == null
-          ? 'Not available because ${unavailable.join(', ')} ${unavailable.length == 1 ? 'is' : 'are'} unavailable. Missing scores are never treated as zero or reweighted.'
-          : null,
+      unavailableReason: validStored
+          ? null
+          : 'A saved compatible overall score and all four valid components, including precise visual coverage, are required. Missing scores are never treated as zero or reweighted.',
     );
     return PerformanceScoringSummary(
       policyId: policy.id,
@@ -159,6 +199,7 @@ class PerformanceScoring {
       posture: postureResult,
       cameraFacing: cameraResult,
       overall: overall,
+      candidateOverall: candidate,
     );
   }
 
@@ -168,9 +209,18 @@ class PerformanceScoring {
     required bool enabled,
     required bool isDemo,
     required double? storedScore,
+    required String? storedPolicyId,
+    required bool speechAudioIncomplete,
   }) {
     const calculation =
-        'P1: below 120 WPM = 100 × (WPM ÷ 120); 120–160 WPM = 100; above 160 WPM = 100 × (160 ÷ WPM). Uses final transcript WPM.';
+        'P1: below 140 WPM = 100 × (WPM ÷ 140); 140–170 WPM = 100; above 170 WPM = 100 × (170 ÷ WPM). Uses final transcript WPM.';
+    if (speechAudioIncomplete) {
+      return _unavailable(
+        'Speaking Pace Score',
+        calculation,
+        'Speech recording was interrupted; the transcript may be incomplete.',
+      );
+    }
     if (isDemo) {
       return _unavailable('Speaking Pace Score', calculation, 'Demo record');
     }
@@ -214,6 +264,14 @@ class PerformanceScoring {
         measurement: measurement,
       );
     }
+    if (storedPolicyId != PerformanceScoringPolicy.currentId) {
+      return _unavailable(
+        'Speaking Pace Score',
+        calculation,
+        'This historical score uses an unknown or earlier policy; it is not recalculated under the current policy.',
+        measurement: measurement,
+      );
+    }
     if (!_validScore(storedScore) || (storedScore - expected).abs() > 1e-9) {
       return _unavailable(
         'Speaking Pace Score',
@@ -235,23 +293,66 @@ class PerformanceScoring {
   static double? proportionalPaceScore(double? wordsPerMinute) {
     final wpm = wordsPerMinute;
     if (wpm == null || !wpm.isFinite || wpm <= 0) return null;
-    final score = wpm < 120
-        ? 100 * (wpm / 120)
-        : wpm <= 160
+    final score = wpm < SpeakingPace.targetMinimumWpm
+        ? 100 * (wpm / SpeakingPace.targetMinimumWpm)
+        : wpm <= SpeakingPace.targetMaximumWpm
         ? 100.0
-        : 100 * (160 / wpm);
+        : 100 * (SpeakingPace.targetMaximumWpm / wpm);
     return score.clamp(0.0, 100.0).toDouble();
   }
+
+  /// Equation 5: researcher-defined, provisional, and never rounded here.
+  static double? boundedFillerScore(double? fillersPerMinute) {
+    if (fillersPerMinute == null ||
+        !fillersPerMinute.isFinite ||
+        fillersPerMinute < 0) {
+      return null;
+    }
+    return (100.0 - 5.0 * fillersPerMinute).clamp(0.0, 100.0).toDouble();
+  }
+
+  /// Only complete final-transcript measurements can produce a new score.
+  static double? finalFillerScore(
+    FillerAnalysis fillers,
+    Duration duration, {
+    required bool enabled,
+  }) {
+    if (!enabled ||
+        duration.inMicroseconds <= 0 ||
+        fillers.duration != duration ||
+        !fillers.hasTranscript ||
+        fillers.total < 0) {
+      return null;
+    }
+    return boundedFillerScore(fillers.perMinute);
+  }
+
+  static bool fillerCountsMatch(
+    Map<String, int> actual,
+    Map<String, int> saved,
+  ) =>
+      actual.length == saved.length &&
+      actual.entries.every((e) => saved[e.key] == e.value);
 
   static ProvisionalComponentScore _fillers({
     required FillerAnalysis fillers,
     required Duration duration,
     required bool enabled,
     required bool isDemo,
-    required PerformanceScoringPolicy policy,
+    required double? storedScore,
+    required String? storedPolicyId,
+    required Map<String, int>? storedCounts,
+    required bool speechAudioIncomplete,
   }) {
     const calculation =
-        'Uses final transcript filler occurrences ÷ actual rehearsal minutes. The manuscript defines frequency categories but has conflicting illustrative point values.';
+        'Filler Score = max(0, 100 − 5 × fillers per minute), using the final transcript and actual rehearsal duration. Researcher-defined and provisional.';
+    if (speechAudioIncomplete) {
+      return _unavailable(
+        'Filler-Word Score',
+        calculation,
+        'Speech recording was interrupted; the transcript may be incomplete.',
+      );
+    }
     if (isDemo) {
       return _unavailable('Filler-Word Score', calculation, 'Demo record');
     }
@@ -269,7 +370,7 @@ class PerformanceScoring {
         'A recognized final transcript is required.',
       );
     }
-    if (duration.inMicroseconds <= 0) {
+    if (duration.inMicroseconds <= 0 || fillers.duration != duration) {
       return _unavailable(
         'Filler-Word Score',
         calculation,
@@ -286,20 +387,40 @@ class PerformanceScoring {
     }
     final measurement =
         '${fillers.total} detected; ${_oneDecimal(rate)} per minute (${fillers.classification})';
-    final formula = policy.fillerFormula;
-    if (formula == null) {
+    if (storedCounts == null ||
+        !fillerCountsMatch(fillers.counts, storedCounts)) {
       return _unavailable(
         'Filler-Word Score',
         calculation,
-        'The numerical filler-frequency-to-score formula awaits researcher approval.',
+        'Saved filler counts are missing or inconsistent with the final transcript.',
+        measurement: measurement,
+      );
+    }
+    if (storedScore == null ||
+        storedPolicyId != PerformanceScoringPolicy.fillerId) {
+      return _unavailable(
+        'Filler-Word Score',
+        calculation,
+        'No score under the current filler policy was saved; historical scores are not recalculated.',
+        measurement: measurement,
+      );
+    }
+    final expected = finalFillerScore(fillers, duration, enabled: enabled);
+    if (!_validScore(storedScore) ||
+        expected == null ||
+        (storedScore - expected).abs() > 1e-9) {
+      return _unavailable(
+        'Filler-Word Score',
+        calculation,
+        'The saved score is invalid or inconsistent with the final transcript.',
         measurement: measurement,
       );
     }
     return _formulaResult(
       label: 'Filler-Word Score',
       measurement: measurement,
-      calculation: policy.fillerFormulaDescription ?? calculation,
-      value: formula(rate),
+      calculation: calculation,
+      value: storedScore,
     );
   }
 
@@ -307,6 +428,8 @@ class PerformanceScoring {
     required int? percentage,
     required int? acceptableSeconds,
     required int? validSeconds,
+    required int? acceptableMicroseconds,
+    required int? validMicroseconds,
     required Duration duration,
     required bool enabled,
     required bool isDemo,
@@ -363,12 +486,35 @@ class PerformanceScoring {
         'The stored posture percentage does not match its measured durations.',
       );
     }
-    final score = percentage.toDouble();
+    double score = percentage.toDouble();
+    if (acceptableMicroseconds != null || validMicroseconds != null) {
+      final precise = preciseVisualScore(
+        numeratorMicroseconds: acceptableMicroseconds,
+        denominatorMicroseconds: validMicroseconds,
+        duration: duration,
+        minimumValidDuration: Duration(
+          seconds: policy.minimumValidPostureSeconds,
+        ),
+      );
+      if (precise == null ||
+          acceptableSeconds !=
+              acceptableMicroseconds! ~/ Duration.microsecondsPerSecond ||
+          validSeconds !=
+              validMicroseconds! ~/ Duration.microsecondsPerSecond ||
+          (percentage - precise).abs() > 1.0) {
+        return _unavailable(
+          'Posture Score',
+          calculation,
+          'Precise posture durations are missing or inconsistent.',
+        );
+      }
+      score = precise;
+    }
     return ProvisionalComponentScore(
       label: 'Posture Score',
       score: score,
       measurement:
-          '$percentage% acceptable across $validSeconds valid analysis seconds',
+          '${score.toStringAsFixed(2)}% acceptable across $validSeconds valid analysis seconds',
       calculation: calculation,
       category: visualCategory(score),
     );
@@ -378,6 +524,8 @@ class PerformanceScoring {
     required int? percentage,
     required int? facingSeconds,
     required int? validMilliseconds,
+    required int? facingMicroseconds,
+    required int? validMicroseconds,
     required Duration duration,
     required bool enabled,
     required bool isDemo,
@@ -438,12 +586,35 @@ class PerformanceScoring {
         'The stored camera-facing percentage does not match its measured durations.',
       );
     }
-    final score = percentage.toDouble();
+    double score = percentage.toDouble();
+    if (facingMicroseconds != null || validMicroseconds != null) {
+      final precise = preciseVisualScore(
+        numeratorMicroseconds: facingMicroseconds,
+        denominatorMicroseconds: validMicroseconds,
+        duration: duration,
+        minimumValidDuration: Duration(
+          milliseconds: policy.minimumValidFaceMilliseconds,
+        ),
+      );
+      if (precise == null ||
+          facingSeconds !=
+              facingMicroseconds! ~/ Duration.microsecondsPerSecond ||
+          validMilliseconds !=
+              validMicroseconds! ~/ Duration.microsecondsPerMillisecond ||
+          (percentage - precise).abs() > 1.0) {
+        return _unavailable(
+          'Camera-Facing Score',
+          calculation,
+          'Precise camera-facing durations are missing or inconsistent.',
+        );
+      }
+      score = precise;
+    }
     return ProvisionalComponentScore(
       label: 'Camera-Facing Score',
       score: score,
       measurement:
-          '$percentage% facing across ${(validMilliseconds / 1000).toStringAsFixed(1)} valid analysis seconds',
+          '${score.toStringAsFixed(2)}% facing across ${(validMilliseconds / 1000).toStringAsFixed(1)} valid analysis seconds',
       calculation: calculation,
       category: visualCategory(score),
     );
@@ -498,6 +669,27 @@ class PerformanceScoring {
         fillers! * fillerWeight +
         posture! * postureWeight +
         cameraFacing! * cameraFacingWeight;
+  }
+
+  /// Exact tracked durations in a single unit; legacy rounded ratios are not
+  /// used to reconstruct precision for overall scoring.
+  static double? preciseVisualScore({
+    required int? numeratorMicroseconds,
+    required int? denominatorMicroseconds,
+    required Duration duration,
+    required Duration minimumValidDuration,
+  }) {
+    if (numeratorMicroseconds == null ||
+        denominatorMicroseconds == null ||
+        duration <= Duration.zero ||
+        minimumValidDuration <= Duration.zero ||
+        numeratorMicroseconds < 0 ||
+        denominatorMicroseconds < minimumValidDuration.inMicroseconds ||
+        numeratorMicroseconds > denominatorMicroseconds ||
+        denominatorMicroseconds > duration.inMicroseconds) {
+      return null;
+    }
+    return 100.0 * numeratorMicroseconds / denominatorMicroseconds;
   }
 
   /// Table 7's documented visual-analysis categories. Applying these decimal

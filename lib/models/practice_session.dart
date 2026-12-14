@@ -7,6 +7,9 @@ import '../services/performance_scoring.dart';
 class PracticeSession {
   const PracticeSession({
     required this.id,
+    this.ownerUserId,
+    this.isStoredRehearsal = false,
+    this.isIncompleteRehearsal = false,
     required this.title,
     required this.speechType,
     required this.languageMode,
@@ -34,6 +37,16 @@ class PracticeSession {
     this.validFaceAnalysisMilliseconds,
     this.cameraFramingMilliseconds,
     this.proportionalPaceScore,
+    this.paceScoringPolicyId,
+    this.numericalFillerScore,
+    this.fillerScoringPolicyId,
+    this.numericalOverallScore,
+    this.overallScoringPolicyId,
+    this.postureAcceptableMicroseconds,
+    this.postureValidMicroseconds,
+    this.cameraFacingMicroseconds,
+    this.cameraValidMicroseconds,
+    this.speechAudioIncomplete,
     this.monitorPace = true,
     this.monitorFillers = true,
     this.monitorBodyLanguage = true,
@@ -45,6 +58,15 @@ class PracticeSession {
   });
 
   final String id;
+
+  /// Runtime owner copied from the persisted RehearsalSession; not a new Hive field.
+  final String? ownerUserId;
+
+  /// True only for completed aggregates loaded from the local repository.
+  final bool isStoredRehearsal;
+
+  /// A saved session record exists, but no completed report is available.
+  final bool isIncompleteRehearsal;
   final String title;
   final String speechType;
   final String languageMode;
@@ -72,6 +94,16 @@ class PracticeSession {
   final int? validFaceAnalysisMilliseconds;
   final Map<String, int>? cameraFramingMilliseconds;
   final double? proportionalPaceScore;
+  final String? paceScoringPolicyId;
+  final double? numericalFillerScore;
+  final String? fillerScoringPolicyId;
+  final double? numericalOverallScore;
+  final String? overallScoringPolicyId;
+  final int? postureAcceptableMicroseconds;
+  final int? postureValidMicroseconds;
+  final int? cameraFacingMicroseconds;
+  final int? cameraValidMicroseconds;
+  final bool? speechAudioIncomplete;
   final bool monitorPace;
   final bool monitorFillers;
   final bool monitorBodyLanguage;
@@ -86,12 +118,47 @@ class PracticeSession {
       validPostureSeconds == null ||
       validPostureSeconds! < 3;
 
-  /// No validated overall scoring policy exists while Filler Score remains
-  /// unresolved. P1 Pace Score is provisional and does not activate ranking.
+  /// Ranking eligibility remains deliberately disabled in Phase 4D.1.
   int? get validatedOverallScore => null;
 
-  /// Researcher-designed provisional scoring status. Only P1 Pace Score has
-  /// approval; legacy numeric fields do not become genuine measurements.
+  /// Display-only provisional result. Never used by ranking or progress.
+  double? get provisionalOverallScore => performanceScoring.overall.score;
+
+  /// Provisional ranking evidence is revalidated by the Phase 4D.1 evaluator.
+  double? get rankableOverallScore =>
+      isPrototypeData || isDemoSession || speechAudioIncomplete != false
+      ? null
+      : performanceScoring.overall.score;
+
+  double? get postureCoverage => _coverage(
+    postureValidMicroseconds,
+    postureAcceptableMicroseconds,
+    monitorBodyLanguage,
+  );
+  double? get cameraCoverage => _coverage(
+    cameraValidMicroseconds,
+    cameraFacingMicroseconds,
+    monitorCameraAttention,
+  );
+
+  double? _coverage(int? validMicros, int? measuredMicros, bool enabled) {
+    final elapsed = duration.inMicroseconds;
+    if (!enabled ||
+        isDemoSession ||
+        isPrototypeData ||
+        validMicros == null ||
+        measuredMicros == null ||
+        measuredMicros < 0 ||
+        measuredMicros > validMicros ||
+        elapsed <= 0 ||
+        validMicros < 0 ||
+        validMicros > elapsed) {
+      return null;
+    }
+    return 100.0 * validMicros / elapsed;
+  }
+
+  /// Researcher-designed provisional scores; legacy values are not evidence.
   PerformanceScoringSummary get performanceScoring =>
       PerformanceScoring.evaluate(
         pace: speakingPace,
@@ -102,7 +169,19 @@ class PracticeSession {
         monitorPosture: monitorBodyLanguage,
         monitorCameraFacing: monitorCameraAttention,
         isDemo: isDemoSession,
+        isPrototype: isPrototypeData,
+        speechAudioIncomplete: speechAudioIncomplete == true,
         proportionalPaceScore: proportionalPaceScore,
+        paceScoringPolicyId: paceScoringPolicyId,
+        numericalFillerScore: isPrototypeData ? null : numericalFillerScore,
+        fillerScoringPolicyId: fillerScoringPolicyId,
+        storedFillerCounts: fillerCounts,
+        numericalOverallScore: isPrototypeData ? null : numericalOverallScore,
+        overallScoringPolicyId: overallScoringPolicyId,
+        postureAcceptableMicroseconds: postureAcceptableMicroseconds,
+        postureValidMicroseconds: postureValidMicroseconds,
+        cameraFacingMicroseconds: cameraFacingMicroseconds,
+        cameraValidMicroseconds: cameraValidMicroseconds,
         posturePercentage: measuredPosturePercentage,
         goodPostureSeconds: goodPostureSeconds,
         validPostureSeconds: validPostureSeconds,
@@ -150,8 +229,9 @@ class PracticeSession {
     facingPercentage: measuredAttentionPercentage,
     validFaceMilliseconds: validFaceAnalysisMilliseconds,
     framingMilliseconds: cameraFramingMilliseconds,
-    monitorPace: includePace ?? monitorPace,
-    monitorFillers: includeFillers ?? monitorFillers,
+    monitorPace: (includePace ?? monitorPace) && speechAudioIncomplete != true,
+    monitorFillers:
+        (includeFillers ?? monitorFillers) && speechAudioIncomplete != true,
     monitorPosture: includePosture ?? monitorBodyLanguage,
     monitorFacing: includeCameraFacing ?? monitorCameraAttention,
     demo: isDemoSession,

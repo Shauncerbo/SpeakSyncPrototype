@@ -1,4 +1,6 @@
 import '../models/practice_session.dart';
+import '../storage/hive_box_names.dart';
+import 'speaking_pace.dart';
 
 enum TopicMetricTrend { improved, declined, unchanged }
 
@@ -23,12 +25,14 @@ class TopicAttemptGroup {
     required this.key,
     required this.topic,
     required this.speechType,
+    required this.ownerUserId,
     required List<PracticeSession> attempts,
   }) : attempts = List.unmodifiable(attempts);
 
   final String key;
   final String topic;
   final String speechType;
+  final String ownerUserId;
 
   /// Oldest to newest. Attempt numbers always use this order and never change
   /// when future performance ranking becomes available.
@@ -42,32 +46,47 @@ class TopicAttemptGroup {
     return index < 0 ? 0 : index + 1;
   }
 
-  /// Only explicitly validated, non-prototype Overall Scores are rankable.
-  /// At present SpeakSync does not have a validated Overall Score policy, so
-  /// this list correctly remains empty for current and legacy records.
-  List<PracticeSession> get rankedAttempts {
-    final ranked = attempts
-        .where(
-          (attempt) =>
-              !attempt.isPrototypeData && attempt.validatedOverallScore != null,
-        )
-        .toList();
+  /// Provisional individual rankings use the full-precision, revalidated score.
+  late final List<PracticeSession> rankedAttempts = _buildRanking();
+
+  List<PracticeSession> _buildRanking() {
+    final ranked = <({PracticeSession session, double score})>[];
+    for (final attempt in attempts) {
+      if (ownerUserId == AppUserIds.demo ||
+          attempt.ownerUserId != ownerUserId ||
+          attempt.id.trim().isEmpty ||
+          !const {
+            'prepared',
+            'persuasive',
+            'impromptu',
+          }.contains(attempt.speechType.trim().toLowerCase()) ||
+          !attempt.isStoredRehearsal ||
+          attempt.isPrototypeData ||
+          attempt.isDemoSession) {
+        continue;
+      }
+      final score = attempt.rankableOverallScore;
+      if (score != null) ranked.add((session: attempt, score: score));
+    }
     ranked.sort((a, b) {
-      final scoreOrder = b.validatedOverallScore!.compareTo(
-        a.validatedOverallScore!,
+      return TopicAttemptTracking.compareRanking(
+        aScore: a.score,
+        aDate: a.session.dateTime,
+        aId: a.session.id,
+        bScore: b.score,
+        bDate: b.session.dateTime,
+        bId: b.session.id,
       );
-      if (scoreOrder != 0) return scoreOrder;
-      // A deterministic tie break does not alter the score or attempt number.
-      return b.dateTime.compareTo(a.dateTime);
     });
-    return List.unmodifiable(ranked);
+    return List.unmodifiable(ranked.map((entry) => entry.session));
   }
 
-  bool get rankingAvailable => rankedAttempts.isNotEmpty;
+  bool get rankingAvailable => rankedAttempts.length >= 2;
   PracticeSession? get bestAttempt =>
       rankingAvailable ? rankedAttempts.first : null;
 
   int? performanceRankFor(String sessionId) {
+    if (!rankingAvailable) return null;
     final index = rankedAttempts.indexWhere(
       (attempt) => attempt.id == sessionId,
     );
@@ -89,14 +108,14 @@ class TopicAttemptGroup {
       final trend = _trendFromChange(distanceChange);
       final summary = switch (trend) {
         TopicMetricTrend.improved =>
-          'Moved ${_number(distanceChange)} WPM closer to the 120–160 WPM target.',
+          'Moved ${_number(distanceChange)} WPM closer to the ${SpeakingPace.targetRangeLabel} target.',
         TopicMetricTrend.declined =>
-          'Moved ${_number(distanceChange.abs())} WPM farther from the 120–160 WPM target.',
+          'Moved ${_number(distanceChange.abs())} WPM farther from the ${SpeakingPace.targetRangeLabel} target.',
         TopicMetricTrend.unchanged
             when firstDistance == 0 && latestDistance == 0 =>
-          'Both attempts are within the 120–160 WPM target.',
+          'Both attempts are within the ${SpeakingPace.targetRangeLabel} target.',
         TopicMetricTrend.unchanged =>
-          'Distance from the 120–160 WPM target stayed the same.',
+          'Distance from the ${SpeakingPace.targetRangeLabel} target stayed the same.',
       };
       comparisons.add(
         TopicMetricComparison(
@@ -187,6 +206,7 @@ class TopicAttemptGroup {
 
   static double? _measuredWpm(PracticeSession session) {
     if (session.isDemoSession ||
+        session.speechAudioIncomplete == true ||
         !session.monitorPace ||
         session.textTranscript?.trim().isEmpty != false ||
         session.duration.inMicroseconds <= 0) {
@@ -197,6 +217,7 @@ class TopicAttemptGroup {
 
   static double? _measuredFillersPerMinute(PracticeSession session) {
     if (session.isDemoSession ||
+        session.speechAudioIncomplete == true ||
         !session.monitorFillers ||
         session.textTranscript?.trim().isEmpty != false ||
         session.duration.inMicroseconds <= 0) {
@@ -206,8 +227,12 @@ class TopicAttemptGroup {
   }
 
   static double _paceDistanceFromTarget(double wpm) {
-    if (wpm < 120) return 120 - wpm;
-    if (wpm > 160) return wpm - 160;
+    if (wpm < SpeakingPace.targetMinimumWpm) {
+      return SpeakingPace.targetMinimumWpm - wpm;
+    }
+    if (wpm > SpeakingPace.targetMaximumWpm) {
+      return wpm - SpeakingPace.targetMaximumWpm;
+    }
     return 0;
   }
 
@@ -229,10 +254,18 @@ class TopicAttemptTracking {
   const TopicAttemptTracking._();
 
   static List<TopicAttemptGroup> groupSessions(
-    Iterable<PracticeSession> sessions,
-  ) {
+    Iterable<PracticeSession> sessions, {
+    required String? userId,
+  }) {
+    if (userId == null || userId.trim().isEmpty || userId != userId.trim()) {
+      return const [];
+    }
     final grouped = <String, List<PracticeSession>>{};
+    final seenSessionIds = <String>{};
     for (final session in sessions) {
+      if (session.ownerUserId != userId) continue;
+      // A duplicate input record must not fabricate a second eligible attempt.
+      if (!seenSessionIds.add(session.id)) continue;
       final key = topicKey(session.title, session.speechType);
       grouped.putIfAbsent(key, () => []).add(session);
     }
@@ -248,6 +281,7 @@ class TopicAttemptTracking {
         key: entry.key,
         topic: latest.title.trim(),
         speechType: latest.speechType,
+        ownerUserId: userId,
         attempts: attempts,
       );
     }).toList();
@@ -259,13 +293,32 @@ class TopicAttemptTracking {
 
   static TopicAttemptGroup? groupForSession(
     Iterable<PracticeSession> sessions,
-    PracticeSession session,
-  ) {
+    PracticeSession session, {
+    required String? userId,
+  }) {
+    if (userId == null || session.ownerUserId != userId) return null;
     final key = topicKey(session.title, session.speechType);
-    for (final group in groupSessions(sessions)) {
+    for (final group in groupSessions(sessions, userId: userId)) {
       if (group.key == key) return group;
     }
     return null;
+  }
+
+  /// Full precision descending, then newest first, then session ID ascending.
+  /// This comparator does not grant eligibility to its inputs.
+  static int compareRanking({
+    required double aScore,
+    required DateTime aDate,
+    required String aId,
+    required double bScore,
+    required DateTime bDate,
+    required String bId,
+  }) {
+    // IEEE signed zero is one mathematical score, not a distinct ranking.
+    final scoreOrder = aScore == bScore ? 0 : bScore.compareTo(aScore);
+    if (scoreOrder != 0) return scoreOrder;
+    final dateOrder = bDate.compareTo(aDate);
+    return dateOrder != 0 ? dateOrder : aId.compareTo(bId);
   }
 
   /// Existing Hive records already contain title and speech type. A normalized

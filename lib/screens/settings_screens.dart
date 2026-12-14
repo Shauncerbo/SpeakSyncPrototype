@@ -13,17 +13,19 @@ class SettingsScreen extends StatelessWidget {
 
   Future<void> _update(BuildContext context, AppPreferences preferences) async {
     try {
-      await AppStateScope.of(
-        context,
-        listen: false,
-      ).updatePreferences(preferences);
+      final state = AppStateScope.of(context, listen: false);
+      await state.updatePreferences(preferences);
       if (!context.mounted) return;
       ScaffoldMessenger.of(context)
         ..hideCurrentSnackBar()
         ..showSnackBar(
-          const SnackBar(
-            content: Text('Settings saved.'),
-            duration: Duration(milliseconds: 900),
+          SnackBar(
+            content: Text(
+              state.hasPersistentStorage
+                  ? 'Settings saved.'
+                  : 'Settings are temporary and will not persist after the app closes.',
+            ),
+            duration: const Duration(milliseconds: 900),
           ),
         );
     } catch (error) {
@@ -86,8 +88,8 @@ class SettingsScreen extends StatelessWidget {
         title: const Text('Saved rehearsal data'),
         content: Text(
           '${state.sessions.length} rehearsal sessions are currently available, '
-          'using ${state.totalPracticeTime.inMinutes} minutes of prototype practice data.\n\n'
-          'These rehearsal reports and your preferences are stored locally on this device using Hive.',
+          'using ${state.totalPracticeTime.inMinutes} minutes of practice.\n\n'
+          '${state.hasPersistentStorage ? 'Reports and preferences are stored locally on this device using Hive.' : 'Local storage is unavailable. Results and settings are temporary and will not persist after the app closes.'}',
         ),
         actions: [
           FilledButton(
@@ -389,7 +391,7 @@ class SettingsScreen extends StatelessWidget {
                       leading: const Icon(Icons.storage_outlined),
                       title: const Text('Saved rehearsal data'),
                       subtitle: Text(
-                        '${state.sessions.length} sessions stored for this account on this device',
+                        '${state.sessions.length} sessions ${state.hasPersistentStorage ? 'stored on this device' : 'temporarily in memory'} for this account',
                       ),
                       trailing: const Icon(Icons.chevron_right_rounded),
                       onTap: () => _savedData(context),
@@ -564,7 +566,7 @@ class AboutScreen extends StatelessWidget {
                     return Text(
                       info == null
                           ? 'Build information unavailable'
-                          : 'Version ${info.version} · Build ${info.buildNumber}\n${info.phase}\nBuild ID: ${info.buildId}\nScoring policy: ${info.scoringPolicy}',
+                          : 'Version ${info.version} · Build ${info.buildNumber}\n${info.phase}\nBuild ID: ${info.buildId}\nPace policy: ${info.scoringPolicy}\nFiller policy: ${info.fillerScoringPolicy}\nOverall policy: ${info.overallScoringPolicy}',
                       key: const Key('build_information'),
                       textAlign: TextAlign.center,
                       style: const TextStyle(
@@ -621,7 +623,7 @@ class AboutScreen extends StatelessWidget {
                   icon: Icons.science_outlined,
                   title: 'Current analysis',
                   message:
-                      'Speech transcription uses Groq Cloud and OpenAI Whisper. Posture and camera framing use on-device MediaPipe Pose. MediaPipe Face estimates head direction locally, not eye contact. Validated overall scoring is not available yet.',
+                      'Speech transcription uses Groq Cloud and OpenAI Whisper. MediaPipe analyzes posture and head direction locally, not eye contact. Provisional scores and same-topic rankings are available when required measurements are valid; they are not academically validated.',
                   color: warningOrange,
                 ),
               ],

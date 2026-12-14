@@ -26,7 +26,7 @@ android {
         // A new opaque identifier per Gradle configuration distinguishes APKs
         // even when builds contain different uncommitted changes.
         buildConfigField("String", "SPEAKSYNC_BUILD_ID", "\"${UUID.randomUUID()}\"")
-        buildConfigField("String", "SPEAKSYNC_PHASE", "\"Phase 4B.1\"")
+        buildConfigField("String", "SPEAKSYNC_PHASE", "\"Phase 4D.3\"")
         // TODO: Specify your own unique Application ID (https://developer.android.com/studio/build/application-id.html).
         applicationId = "com.speaksync.speaksync_prototype"
         // You can update the following values to match your application needs.

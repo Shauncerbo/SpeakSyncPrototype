@@ -670,7 +670,12 @@ void main() {
 
     expect(state.sessions.length, initialCount + 1);
     expect(state.sessions.first.title, 'Test Speech');
-    expect(find.text('Session saved to Progress.'), findsOneWidget);
+    expect(
+      find.text(
+        'Session is temporary and will not persist after the app closes.',
+      ),
+      findsOneWidget,
+    );
   });
 
   testWidgets('11. Settings switches update state', (tester) async {

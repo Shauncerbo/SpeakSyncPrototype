@@ -164,7 +164,7 @@ void main() {
   });
 
   test(
-    'incomplete rehearsals without reports are not listed as attempts',
+    'incomplete rehearsals stay out of completed totals but appear in topic history',
     () async {
       final repository = HiveRepository();
       await repository.initializeStorage(storagePath: storageDirectory.path);
@@ -195,7 +195,28 @@ void main() {
 
       final completed = repository.getPracticeSessions('firebase-incomplete');
       expect(completed, isEmpty);
-      expect(TopicAttemptTracking.groupSessions(completed), isEmpty);
+      expect(
+        TopicAttemptTracking.groupSessions(
+          completed,
+          userId: 'firebase-incomplete',
+        ),
+        isEmpty,
+      );
+      final history = state.topicHistory;
+      expect(history, hasLength(1));
+      expect(history.single.isIncompleteRehearsal, isTrue);
+      expect(history.single.isStoredRehearsal, isFalse);
+      expect(history.single.provisionalOverallScore, isNull);
+      final group = TopicAttemptTracking.groupSessions(
+        history,
+        userId: state.activeUserId,
+      ).single;
+      expect(group.attempts.single.id, 'unfinished-session');
+      expect(group.rankedAttempts, isEmpty);
+      expect(
+        TopicAttemptTracking.groupSessions(history, userId: 'different-user'),
+        isEmpty,
+      );
     },
   );
 
@@ -235,7 +256,10 @@ void main() {
         email: 'topic-a@example.com',
         displayName: 'Topic Student A',
       );
-      final userAGroups = TopicAttemptTracking.groupSessions(state.sessions);
+      final userAGroups = TopicAttemptTracking.groupSessions(
+        state.sessions,
+        userId: state.activeUserId,
+      );
       expect(userAGroups, hasLength(1));
       expect(userAGroups.single.attempts, hasLength(2));
       expect(userAGroups.single.attempts.map((attempt) => attempt.id).toSet(), {
@@ -248,7 +272,10 @@ void main() {
         email: 'topic-b@example.com',
         displayName: 'Topic Student B',
       );
-      final userBGroups = TopicAttemptTracking.groupSessions(state.sessions);
+      final userBGroups = TopicAttemptTracking.groupSessions(
+        state.sessions,
+        userId: state.activeUserId,
+      );
       expect(userBGroups, hasLength(1));
       expect(userBGroups.single.attempts.single.id, 'topic-b-1');
     },

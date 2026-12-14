@@ -27,8 +27,8 @@ is used as a conservative fallback for consecutive processed chunks.
 
 Live pace ignores empty transcripts and chunks with fewer than four recognized
 words. It displays the arithmetic mean of the latest three valid chunk WPM
-values (or all available valid chunks until three exist). Below 120 WPM is
-Slow, 120 through 160 is Target, and above 160 is Fast. A failed or insufficient
+values (or all available valid chunks until three exist). Below 140 WPM is
+Slow, 140 through 170 is Target, and above 170 is Fast. A failed or insufficient
 chunk leaves the previous valid indicator unchanged. Partial transcripts,
 live pace values, and live filler results are never saved in the report.
 

@@ -270,9 +270,8 @@ class LiveFillerFeedbackService {
   }
 
   static String _classifyPace(double wpm) {
-    if (wpm < 120) return 'Slow';
-    if (wpm <= 160) return 'Target';
-    return 'Fast';
+    final classification = SpeakingPace.classifyWordsPerMinute(wpm);
+    return classification == 'Target / Effective' ? 'Target' : classification;
   }
 
   /// Stop alerts and discard a queued chunk. The single in-flight request has

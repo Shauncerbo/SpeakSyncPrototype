@@ -17,6 +17,8 @@ class BuildInformation {
   final String phase;
   final String buildId;
   String get scoringPolicy => const PerformanceScoringPolicy().id;
+  String get fillerScoringPolicy => PerformanceScoringPolicy.fillerId;
+  String get overallScoringPolicy => PerformanceScoringPolicy.overallId;
 
   static const _channel = MethodChannel(
     'com.speaksync.speaksync_prototype/build_info',

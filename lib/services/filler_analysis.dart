@@ -71,7 +71,7 @@ class FillerAnalysis {
     if (rate == null) return 'Not available';
     // Continuous equivalents of the requested integer bands; do not round first.
     if (rate < 2) return 'Very Low';
-    if (rate < 6) return 'Low / Acceptable';
+    if (rate < 6) return 'Low';
     if (rate < 12) return 'Elevated';
     return 'High';
   }

@@ -118,9 +118,9 @@ void main() {
   );
 
   for (final entry in <(int, String)>[
-    (19, 'Slow'),
-    (20, 'Target'),
-    (27, 'Fast'),
+    (23, 'Slow'),
+    (25, 'Target'),
+    (29, 'Fast'),
   ]) {
     test('${entry.$2} live pace from a ten-second transcript', () async {
       transcriber.responses.add(() async => words(entry.$1));
@@ -234,7 +234,7 @@ void main() {
     }
     expect(paceUpdates.map((update) => update.classification), [
       'Slow',
-      'Target',
+      'Slow',
       'Target',
       'Fast',
     ]);
@@ -243,7 +243,7 @@ void main() {
 
   test('failed chunk keeps the previous valid live pace', () async {
     transcriber.responses.addAll([
-      () async => words(20),
+      () async => words(24),
       () async => throw const TranscriptionException(
         TranscriptionFailureType.apiFailure,
         'Rate limit',
@@ -462,7 +462,7 @@ void main() {
   });
 
   test('live results never contribute to final transcript analysis', () async {
-    transcriber.responses.add(() async => 'Kuan ${words(26)}.');
+    transcriber.responses.add(() async => 'Kuan ${words(29)}.');
     service.accept(audio());
     await _until(() => alerts.isNotEmpty && paceUpdates.isNotEmpty);
     final finalAnalysis = FillerAnalysis.fromTranscript(

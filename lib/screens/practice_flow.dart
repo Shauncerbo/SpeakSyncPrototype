@@ -24,6 +24,7 @@ import '../services/camera_framing_warning_controller.dart';
 import '../services/camera_framing_summary.dart';
 import '../widgets/live_feedback_overlay.dart';
 import '../widgets/performance_scoring_panel.dart';
+import '../widgets/coaching_tips_panel.dart';
 import '../services/posture_analysis.dart';
 import '../services/face_attention.dart';
 import '../services/posture_landmarker_service.dart';
@@ -456,7 +457,9 @@ class _PracticeSetupScreenState extends State<PracticeSetupScreen> {
                         SwitchListTile(
                           key: const Key('pace_monitoring'),
                           title: const Text('Speaking-pace monitoring'),
-                          subtitle: const Text('Simulated pace feedback'),
+                          subtitle: const Text(
+                            'Transcript-based speaking pace',
+                          ),
                           secondary: const Icon(Icons.speed_rounded),
                           value: _pace,
                           onChanged: (value) => setState(() => _pace = value),
@@ -1271,6 +1274,7 @@ class _RehearsalScreenState extends State<RehearsalScreen> {
   bool _recording = false;
   bool _cameraReady = false;
   bool _microphoneEnabled = true;
+  bool _speechAudioIncomplete = false;
   bool _cameraEnabled = true;
   bool _transcribing = false;
   CameraController? _cameraController;
@@ -1385,6 +1389,9 @@ class _RehearsalScreenState extends State<RehearsalScreen> {
       },
       onPause: () {
         if (_hasStarted) {
+          // Background audio continuity is platform-dependent; do not rank a
+          // potentially incomplete capture as a complete speech measurement.
+          if (!_ending && !_paused) _speechAudioIncomplete = true;
           unawaited(_disableScreenAwake());
           unawaited(_stopPostureAnalysis(closeLandmarker: false));
         }
@@ -2097,6 +2104,7 @@ class _RehearsalScreenState extends State<RehearsalScreen> {
   }
 
   void _resetPostureSession() {
+    _speechAudioIncomplete = false;
     _invalidPoseSamples = 0;
     _invalidFaceSamples = 0;
     _skippedVisualFrames = 0;
@@ -2322,6 +2330,7 @@ class _RehearsalScreenState extends State<RehearsalScreen> {
     try {
       if (_microphoneEnabled) {
         await _audioRecorder.pause();
+        _speechAudioIncomplete = true;
         if (mounted) _microphoneLevel.value = 0;
       } else {
         await _audioRecorder.resume();
@@ -2667,11 +2676,73 @@ class _RehearsalScreenState extends State<RehearsalScreen> {
     }
     if (!mounted) return;
     final finalPace = SpeakingPace.fromTranscript(transcript, actualDuration);
-    final proportionalPaceScore = setup.monitorPace
+    final proportionalPaceScore = setup.monitorPace && !_speechAudioIncomplete
         ? PerformanceScoring.proportionalPaceScore(finalPace.wordsPerMinute)
         : null;
+    final finalFillers = FillerAnalysis.fromTranscript(
+      transcript,
+      actualDuration,
+    );
+    final numericalFillerScore = PerformanceScoring.finalFillerScore(
+      finalFillers,
+      actualDuration,
+      enabled: setup.monitorFillers && !_speechAudioIncomplete,
+    );
+    final postureAcceptableMicros = setup.monitorBodyLanguage
+        ? postureSummary.acceptableDuration.inMicroseconds
+        : null;
+    final postureValidMicros = setup.monitorBodyLanguage
+        ? postureSummary.validDuration.inMicroseconds
+        : null;
+    final cameraFacingMicros = setup.monitorCameraAttention
+        ? faceSummary.facingDuration.inMicroseconds
+        : null;
+    final cameraValidMicros = setup.monitorCameraAttention
+        ? faceSummary.validDuration.inMicroseconds
+        : null;
+    final overallPreview = PerformanceScoring.evaluate(
+      pace: finalPace,
+      fillers: finalFillers,
+      sessionDuration: actualDuration,
+      monitorPace: setup.monitorPace,
+      monitorFillers: setup.monitorFillers,
+      monitorPosture: setup.monitorBodyLanguage,
+      monitorCameraFacing: setup.monitorCameraAttention,
+      isDemo: false,
+      speechAudioIncomplete: _speechAudioIncomplete,
+      proportionalPaceScore: proportionalPaceScore,
+      paceScoringPolicyId: proportionalPaceScore == null
+          ? null
+          : PerformanceScoringPolicy.currentId,
+      numericalFillerScore: numericalFillerScore,
+      fillerScoringPolicyId: numericalFillerScore == null
+          ? null
+          : PerformanceScoringPolicy.fillerId,
+      storedFillerCounts: finalFillers.counts,
+      posturePercentage: postureScore,
+      goodPostureSeconds: postureScore == null
+          ? null
+          : postureSummary.acceptableDuration.inSeconds,
+      validPostureSeconds: postureSummary.validDuration.inSeconds,
+      cameraFacingPercentage: setup.monitorCameraAttention
+          ? faceSummary.percentage?.round()
+          : null,
+      cameraFacingSeconds:
+          setup.monitorCameraAttention && faceSummary.percentage != null
+          ? faceSummary.facingDuration.inSeconds
+          : null,
+      validFaceMilliseconds: setup.monitorCameraAttention
+          ? faceSummary.validDuration.inMilliseconds
+          : null,
+      postureAcceptableMicroseconds: postureAcceptableMicros,
+      postureValidMicroseconds: postureValidMicros,
+      cameraFacingMicroseconds: cameraFacingMicros,
+      cameraValidMicroseconds: cameraValidMicros,
+    );
+    final numericalOverallScore = overallPreview.candidateOverall;
     final session = PracticeSession(
       id: 'session-${DateTime.now().microsecondsSinceEpoch}',
+      ownerUserId: state.activeUserId,
       title: setup.speechTitle,
       speechType: setup.speechType,
       languageMode: setup.languageMode,
@@ -2685,9 +2756,25 @@ class _RehearsalScreenState extends State<RehearsalScreen> {
           ? _framingSummary.milliseconds
           : null,
       overallScore: null,
+      speechAudioIncomplete: _speechAudioIncomplete,
+      numericalOverallScore: numericalOverallScore,
+      overallScoringPolicyId: numericalOverallScore == null
+          ? null
+          : PerformanceScoringPolicy.overallId,
+      postureAcceptableMicroseconds: postureAcceptableMicros,
+      postureValidMicroseconds: postureValidMicros,
+      cameraFacingMicroseconds: cameraFacingMicros,
+      cameraValidMicroseconds: cameraValidMicros,
       paceScore: null,
       proportionalPaceScore: proportionalPaceScore,
+      paceScoringPolicyId: proportionalPaceScore == null
+          ? null
+          : PerformanceScoringPolicy.currentId,
       fillerScore: null,
+      numericalFillerScore: numericalFillerScore,
+      fillerScoringPolicyId: numericalFillerScore == null
+          ? null
+          : PerformanceScoringPolicy.fillerId,
       postureScore: postureScore,
       goodPostureSeconds: postureScore == null
           ? null
@@ -2703,10 +2790,7 @@ class _RehearsalScreenState extends State<RehearsalScreen> {
       validFaceAnalysisMilliseconds: setup.monitorCameraAttention
           ? faceSummary.validDuration.inMilliseconds
           : null,
-      fillerCounts: FillerAnalysis.fromTranscript(
-        transcript,
-        actualDuration,
-      ).counts,
+      fillerCounts: finalFillers.counts,
       // UI/storage derive coaching from final measured data, not prototype scores.
       coachingTips: const [],
       textTranscript: transcript,
@@ -3832,10 +3916,8 @@ class _ReportScreenState extends State<ReportScreen> {
     if (_saving) return;
     setState(() => _saving = true);
     try {
-      final saved = await AppStateScope.of(
-        context,
-        listen: false,
-      ).saveCurrentReport();
+      final state = AppStateScope.of(context, listen: false);
+      final saved = await state.saveCurrentReport();
       if (!mounted) return;
       setState(() {
         _saved = true;
@@ -3844,7 +3926,9 @@ class _ReportScreenState extends State<ReportScreen> {
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
           content: Text(
-            saved
+            !state.hasPersistentStorage
+                ? 'Session is temporary and will not persist after the app closes.'
+                : saved
                 ? 'Session saved to Progress.'
                 : 'This session is already in Progress.',
           ),
@@ -3864,7 +3948,17 @@ class _ReportScreenState extends State<ReportScreen> {
     setState(() => _saving = true);
     try {
       if (!_saved) {
-        await AppStateScope.of(context, listen: false).saveCurrentReport();
+        final state = AppStateScope.of(context, listen: false);
+        await state.saveCurrentReport();
+        if (mounted && !state.hasPersistentStorage) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            const SnackBar(
+              content: Text(
+                'Previous attempt is temporary and will not persist after the app closes.',
+              ),
+            ),
+          );
+        }
       }
       if (!mounted) return;
       setState(() {
@@ -3934,7 +4028,7 @@ class _ReportScreenState extends State<ReportScreen> {
                         ),
                       ),
                       const SizedBox(height: 16),
-                      ScoreRing(score: report.validatedOverallScore),
+                      ScoreRing(score: report.provisionalOverallScore),
                       const SizedBox(height: 16),
                       Text(
                         report.title,
@@ -3947,7 +4041,7 @@ class _ReportScreenState extends State<ReportScreen> {
                       ),
                       const SizedBox(height: 5),
                       Text(
-                        '${formatDate(report.dateTime)} • ${formatDuration(report.duration)}',
+                        '${formatDate(report.dateTime)} • ${formatDuration(report.duration)} • ${report.speechType} • ${report.languageMode}',
                         style: const TextStyle(color: Color(0xFF617085)),
                       ),
                       const SizedBox(height: 8),
@@ -3963,7 +4057,9 @@ class _ReportScreenState extends State<ReportScreen> {
                         child: Text(
                           report.isDemoSession
                               ? 'Demo example, not student results'
-                              : 'Measured feedback · Overall unavailable',
+                              : report.provisionalOverallScore == null
+                              ? 'Measured feedback · Overall unavailable'
+                              : 'Provisional score · Not academically validated',
                           style: const TextStyle(
                             color: accentTeal,
                             fontSize: 12,
@@ -3980,12 +4076,35 @@ class _ReportScreenState extends State<ReportScreen> {
                 SpeakingPaceCard(
                   pace: report.speakingPace,
                   enabled: report.monitorPace,
+                  audioIncomplete: report.speechAudioIncomplete == true,
                 ),
                 const SizedBox(height: 10),
                 FillerFrequencyCard(
                   analysis: fillerAnalysis,
                   enabled: report.monitorFillers,
+                  audioIncomplete: report.speechAudioIncomplete == true,
                 ),
+                if (report.speechAudioIncomplete == true) ...[
+                  const SizedBox(height: 10),
+                  const InfoBanner(
+                    icon: Icons.mic_off_outlined,
+                    title: 'Incomplete speech recording',
+                    message:
+                        'The microphone was muted or the app was backgrounded. The transcript may omit speech; pace, filler, and overall scores are unavailable.',
+                  ),
+                ],
+                if (report.speechAudioIncomplete == null &&
+                    report.provisionalOverallScore != null) ...[
+                  const SizedBox(height: 10),
+                  const InfoBanner(
+                    icon: Icons.info_outline_rounded,
+                    title: 'Recording completeness unknown',
+                    message:
+                        'This older report did not record whether speech capture was interrupted. Its existing score is not eligible for ranking.',
+                  ),
+                ],
+                const SizedBox(height: 10),
+                VisualCoverageBanner(session: report),
                 const SizedBox(height: 10),
                 _ScoreRow(
                   icon: Icons.accessibility_new_rounded,
@@ -4009,11 +4128,15 @@ class _ReportScreenState extends State<ReportScreen> {
                       : 'Percentage of valid face-analysis time, not eye contact',
                 ),
                 const SizedBox(height: 28),
-                const SectionHeader('Provisional scoring'),
+                const SectionHeader('Performance Scores'),
                 const SizedBox(height: 12),
                 ProvisionalScoringPanel(summary: report.performanceScoring),
                 const SizedBox(height: 28),
-                const SectionHeader('Filler frequencies'),
+                SectionHeader(
+                  report.speechAudioIncomplete == true
+                      ? 'Observed fillers in partial transcript'
+                      : 'Filler frequencies',
+                ),
                 const SizedBox(height: 12),
                 Card(
                   child: Padding(
@@ -4120,26 +4243,7 @@ class _ReportScreenState extends State<ReportScreen> {
                 const SizedBox(height: 28),
                 const SectionHeader('Coaching tips'),
                 const SizedBox(height: 12),
-                if (report.measuredCoachingTips.isEmpty)
-                  const InfoBanner(
-                    icon: Icons.check_circle_outline_rounded,
-                    title: 'No corrective tips',
-                    message:
-                        'No corrective coaching tip was generated from the available measurements.',
-                    color: primaryBlue,
-                  )
-                else
-                  ...report.measuredCoachingTips.map(
-                    (tip) => Padding(
-                      padding: const EdgeInsets.only(bottom: 10),
-                      child: InfoBanner(
-                        icon: Icons.lightbulb_outline_rounded,
-                        title: 'Try this next time',
-                        message: tip,
-                        color: primaryBlue,
-                      ),
-                    ),
-                  ),
+                CoachingTipsPanel(session: report),
                 const SizedBox(height: 16),
                 FilledButton.icon(
                   key: const Key('save_progress'),

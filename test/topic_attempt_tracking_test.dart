@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'dart:async';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:speaksync_prototype/models/practice_session.dart';
 import 'package:speaksync_prototype/screens/practice_flow.dart';
@@ -11,11 +12,15 @@ String _transcript(int wordCount, {int fillers = 0}) => [
   ...List<String>.filled(wordCount - fillers, 'speech'),
 ].join(' ');
 
+List<TopicAttemptGroup> _groupSessions(Iterable<PracticeSession> sessions) =>
+    TopicAttemptTracking.groupSessions(sessions, userId: 'demo-user');
+
 PracticeSession _session({
   required String id,
   required String title,
   required String speechType,
   required DateTime date,
+  String ownerUserId = 'demo-user',
   int words = 130,
   int fillers = 0,
   int? posture,
@@ -28,6 +33,7 @@ PracticeSession _session({
   String? documentName,
 }) => PracticeSession(
   id: id,
+  ownerUserId: ownerUserId,
   title: title,
   speechType: speechType,
   languageMode: 'Mixed Language',
@@ -62,6 +68,7 @@ class _ScoredSession extends PracticeSession {
     bool prototype = false,
   }) : super(
          title: 'Future Scored Topic',
+         ownerUserId: 'demo-user',
          speechType: 'Impromptu',
          languageMode: 'English',
          dateTime: date,
@@ -83,10 +90,19 @@ class _ScoredSession extends PracticeSession {
   int? get validatedOverallScore => score;
 }
 
-Widget _harness(Widget child, {AppState? state}) => AppStateScope(
-  notifier: state ?? AppState(),
-  child: MaterialApp(home: child),
-);
+Widget _harness(Widget child, {AppState? state}) {
+  final scoped = state ?? AppState();
+  if (state == null && child is TopicAttemptsScreen) {
+    for (final session in child.group.attempts) {
+      scoped.setCurrentReport(session);
+      unawaited(scoped.saveCurrentReport());
+    }
+  }
+  return AppStateScope(
+    notifier: scoped,
+    child: MaterialApp(home: child),
+  );
+}
 
 void main() {
   group('topic grouping', () {
@@ -112,11 +128,7 @@ void main() {
           date: DateTime(2026, 3, 2),
         );
 
-        final group = TopicAttemptTracking.groupSessions([
-          third,
-          first,
-          second,
-        ]).single;
+        final group = _groupSessions([third, first, second]).single;
 
         expect(group.attempts.map((attempt) => attempt.id), [
           'first',
@@ -129,7 +141,7 @@ void main() {
     );
 
     test('different topics and speech types remain separate', () {
-      final groups = TopicAttemptTracking.groupSessions([
+      final groups = _groupSessions([
         _session(
           id: 'prepared',
           title: 'Education',
@@ -157,6 +169,7 @@ void main() {
     test('legacy numeric scores are not ranked or marked best', () {
       final legacy = PracticeSession(
         id: 'legacy',
+        ownerUserId: 'demo-user',
         title: 'Legacy Topic',
         speechType: 'Impromptu',
         languageMode: 'English',
@@ -172,14 +185,14 @@ void main() {
         textTranscript: 'Legacy transcript',
         isPrototypeData: true,
       );
-      final group = TopicAttemptTracking.groupSessions([legacy]).single;
+      final group = _groupSessions([legacy]).single;
 
       expect(legacy.validatedOverallScore, isNull);
       expect(group.rankingAvailable, isFalse);
       expect(group.bestAttempt, isNull);
     });
 
-    test('future validated scores rank separately from attempt numbers', () {
+    test('demo and legacy overridden scores are not rankable', () {
       final first = _ScoredSession(
         id: 'first',
         date: DateTime(2026, 1, 1),
@@ -196,20 +209,43 @@ void main() {
         score: 100,
         prototype: true,
       );
-      final group = TopicAttemptTracking.groupSessions([
-        first,
-        second,
-        prototype,
-      ]).single;
+      final group = _groupSessions([first, second, prototype]).single;
 
       expect(group.attemptNumberFor('second'), 2);
-      expect(group.performanceRankFor('second'), 1);
-      expect(group.bestAttempt?.id, 'second');
+      expect(group.performanceRankFor('second'), isNull);
+      expect(group.bestAttempt, isNull);
       expect(group.performanceRankFor('prototype'), isNull);
     });
   });
 
   group('measurement comparisons', () {
+    test('pace improvement uses the revised 140–170 WPM target', () {
+      final group = _groupSessions([
+        _session(
+          id: 'first',
+          title: 'Topic',
+          speechType: 'Impromptu',
+          date: DateTime(2026, 1, 1),
+          words: 120,
+        ),
+        _session(
+          id: 'latest',
+          title: 'Topic',
+          speechType: 'Impromptu',
+          date: DateTime(2026, 1, 2),
+          words: 140,
+        ),
+      ]).single;
+      final pace = group.improvementComparisons.firstWhere(
+        (c) => c.label == 'Speaking pace',
+      );
+      expect(pace.trend, TopicMetricTrend.improved);
+      expect(pace.summary, contains('20 WPM closer'));
+      expect(pace.summary, contains('140–170 WPM'));
+      expect(group.rankingAvailable, isFalse);
+      expect(group.bestAttempt, isNull);
+    });
+
     test('compares first and latest actual measurements', () {
       final first = _session(
         id: 'first',
@@ -231,7 +267,7 @@ void main() {
         posture: 80,
         facing: 85,
       );
-      final comparisons = TopicAttemptTracking.groupSessions([
+      final comparisons = _groupSessions([
         latest,
         first,
       ]).single.improvementComparisons;
@@ -249,7 +285,7 @@ void main() {
     });
 
     test('disabled and unavailable measurements are not treated as zero', () {
-      final group = TopicAttemptTracking.groupSessions([
+      final group = _groupSessions([
         _session(
           id: 'first',
           title: 'Unavailable',
@@ -279,7 +315,7 @@ void main() {
   testWidgets('topic screen shows chronological attempts and safe ranking', (
     tester,
   ) async {
-    final group = TopicAttemptTracking.groupSessions([
+    final group = _groupSessions([
       _session(
         id: 'first',
         title: 'The Importance of Education',
@@ -319,7 +355,7 @@ void main() {
       speechType: 'Impromptu',
       date: DateTime(2026, 1, 1),
     );
-    final group = TopicAttemptTracking.groupSessions([session]).single;
+    final group = _groupSessions([session]).single;
     await tester.pumpWidget(_harness(TopicAttemptsScreen(group: group)));
     await tester.ensureVisible(find.byKey(const Key('topic_attempt_1')));
     await tester.tap(find.byKey(const Key('topic_attempt_1')));
@@ -340,7 +376,7 @@ void main() {
         script: 'Education creates opportunities for every learner.',
         documentName: 'education.txt',
       );
-      final group = TopicAttemptTracking.groupSessions([prepared]).single;
+      final group = _groupSessions([prepared]).single;
       await tester.pumpWidget(_harness(TopicAttemptsScreen(group: group)));
       await tester.ensureVisible(find.byKey(const Key('practice_topic_again')));
       await tester.tap(find.byKey(const Key('practice_topic_again')));
@@ -416,6 +452,7 @@ void main() {
       );
       final report = _session(
         id: 'completed-attempt',
+        ownerUserId: 'firebase-report-retry',
         title: 'Education for Everyone',
         speechType: 'Prepared',
         date: DateTime(2026, 1, 1),
@@ -447,7 +484,7 @@ void main() {
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.resetPhysicalSize);
     addTearDown(tester.view.resetDevicePixelRatio);
-    final group = TopicAttemptTracking.groupSessions([
+    final group = _groupSessions([
       _session(
         id: 'small-1',
         title: 'A Long Community Education Topic',

@@ -2,6 +2,9 @@
 /// `performance_scoring.dart` so live pace feedback and final scoring cannot
 /// accidentally use different formulas.
 class SpeakingPace {
+  static const double targetMinimumWpm = 140;
+  static const double targetMaximumWpm = 170;
+  static const String targetRangeLabel = '140–170 WPM';
   const SpeakingPace._(this.totalWords, this.wordsPerMinute);
 
   factory SpeakingPace.fromTranscript(String? transcript, Duration duration) {
@@ -25,8 +28,8 @@ class SpeakingPace {
 
   static String classifyWordsPerMinute(double? wpm) {
     if (wpm == null || !wpm.isFinite || wpm <= 0) return 'Not available';
-    if (wpm < 120) return 'Slow';
-    if (wpm <= 160) return 'Target / Effective';
+    if (wpm < targetMinimumWpm) return 'Slow';
+    if (wpm <= targetMaximumWpm) return 'Target / Effective';
     return 'Fast';
   }
 

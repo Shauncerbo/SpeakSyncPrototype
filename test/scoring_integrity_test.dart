@@ -216,7 +216,10 @@ void main() {
       ProgressChart(sessions: initialSessions()),
       AppState(),
     );
-    expect(find.textContaining('Score trend unavailable'), findsOneWidget);
+    expect(
+      find.text('Overall score trends are not available in this version.'),
+      findsOneWidget,
+    );
     expect(find.text('Overall score'), findsNothing);
   });
 

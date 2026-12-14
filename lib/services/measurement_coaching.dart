@@ -22,13 +22,13 @@ class MeasurementCoaching {
     final tips = <String>[];
     if (monitorPace) {
       final wpm = pace.wordsPerMinute;
-      if (wpm != null && wpm < 120) {
+      if (wpm != null && wpm < SpeakingPace.targetMinimumWpm) {
         tips.add(
           'Speaking pace: ${wpm.toStringAsFixed(1)} WPM (${pace.classification}). '
           'Try a steadier speaking rhythm. Practise one sentence at a time, '
           'keeping pauses between ideas.',
         );
-      } else if (wpm != null && wpm > 160) {
+      } else if (wpm != null && wpm > SpeakingPace.targetMaximumWpm) {
         tips.add(
           'Speaking pace: ${wpm.toStringAsFixed(1)} WPM (${pace.classification}). '
           'Slow down slightly and pause between key ideas so listeners can follow.',
@@ -51,7 +51,7 @@ class MeasurementCoaching {
           : rate < 2
           ? 'Few dictionary matches were found per minute. Keep using intentional pauses.'
           : rate < 6
-          ? 'The frequency is low/acceptable under the current criteria. Try a short pause before your next idea.'
+          ? 'The frequency is low under the current criteria. Try a short pause before your next idea.'
           : rate < 12
           ? 'The frequency is elevated. Rehearse short sections and replace unnecessary fillers with a calm pause.'
           : 'The frequency is high. Practise a short section slowly, pause to plan the next idea, then try it again.';

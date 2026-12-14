@@ -6,6 +6,7 @@ import 'package:speaksync_prototype/data/dummy_data.dart';
 import 'package:speaksync_prototype/models/performance_report.dart';
 import 'package:speaksync_prototype/models/practice_session.dart';
 import 'package:speaksync_prototype/models/practice_settings.dart';
+import 'package:speaksync_prototype/services/performance_scoring.dart';
 import 'package:speaksync_prototype/storage/hive_box_names.dart';
 import 'package:speaksync_prototype/storage/hive_repository.dart';
 
@@ -54,6 +55,9 @@ PerformanceReport _report({
   double? wpm,
   int? faceMilliseconds,
   double? proportionalPaceScore,
+  double? numericalFillerScore,
+  String? pacePolicy = PerformanceScoringPolicy.currentId,
+  String? transcript = "Ku'an we practice speaking today",
 }) => PerformanceReport(
   reportId: 'report-nullable-session',
   sessionId: 'nullable-session',
@@ -69,13 +73,79 @@ PerformanceReport _report({
   validPostureSeconds: validSeconds,
   validFaceAnalysisMilliseconds: faceMilliseconds,
   coachingTips: const ['Perfect eye contact!'],
-  textTranscript: "Ku'an we practice speaking today",
+  textTranscript: transcript,
   createdAt: DateTime(2026, 10, 10),
   fillerCounts: const {'kuan': 1},
   recommendedPosture: 'Keep steady',
   isPrototypeData: true,
   proportionalPaceScore: proportionalPaceScore,
+  paceScoringPolicyId: proportionalPaceScore == null ? null : pacePolicy,
+  numericalFillerScore: numericalFillerScore,
+  fillerScoringPolicyId: numericalFillerScore == null
+      ? null
+      : PerformanceScoringPolicy.fillerId,
 );
+
+// The exact pre-v2 wire layout contains P1 at 28 but no policy field at 29.
+class _V1ReportAdapter extends PerformanceReportAdapter {
+  _V1ReportAdapter({
+    this.includePacePolicy = false,
+    this.includeFillerFields = false,
+    this.includeOverallFields = false,
+  });
+  final bool includePacePolicy;
+  final bool includeFillerFields;
+  final bool includeOverallFields;
+
+  @override
+  void write(BinaryWriter writer, PerformanceReport r) {
+    final fields = <dynamic>[
+      r.reportId,
+      r.sessionId,
+      r.totalWords,
+      r.wordsPerMinute,
+      r.paceScore,
+      r.fillerScore,
+      r.goodPostureSeconds,
+      r.postureScore,
+      r.cameraFacingSeconds,
+      r.cameraScore,
+      r.overallScore,
+      r.coachingTips,
+      r.textTranscript,
+      r.createdAt,
+      r.fillerCounts,
+      r.recommendedPosture,
+      r.isPrototypeData,
+      r.referenceScript,
+      r.referenceDocumentName,
+      r.omittedScriptPortions,
+      r.addedTranscriptPortions,
+      r.differentlyDeliveredPortions,
+      r.totalScriptWords,
+      r.matchedScriptWords,
+      r.scriptComparisonStatus,
+      r.validPostureSeconds,
+      r.validFaceAnalysisMilliseconds,
+      r.cameraFramingMilliseconds,
+      r.proportionalPaceScore,
+      if (includePacePolicy) r.paceScoringPolicyId,
+      if (includeFillerFields) r.numericalFillerScore,
+      if (includeFillerFields) r.fillerScoringPolicyId,
+      if (includeOverallFields) r.numericalOverallScore,
+      if (includeOverallFields) r.overallScoringPolicyId,
+      if (includeOverallFields) r.postureAcceptableMicroseconds,
+      if (includeOverallFields) r.postureValidMicroseconds,
+      if (includeOverallFields) r.cameraFacingMicroseconds,
+      if (includeOverallFields) r.cameraValidMicroseconds,
+    ];
+    writer.writeByte(fields.length);
+    for (var i = 0; i < fields.length; i++) {
+      writer.writeByte(i);
+      writer.write(fields[i]);
+    }
+  }
+}
 
 // Write the old 17-field wire format with numeric scores. This creates real
 // Hive bytes rather than relying only on a mock BinaryReader or new adapter.
@@ -290,6 +360,122 @@ void main() {
   }
 
   test(
+    'Phase 4D.1 38-field bytes remain unchanged and interruption status is unknown',
+    () async {
+      await repository.saveCompletedRehearsal(practiceSession: _session());
+      Hive.registerAdapter(
+        _V1ReportAdapter(
+          includePacePolicy: true,
+          includeFillerFields: true,
+          includeOverallFields: true,
+        ),
+        override: true,
+      );
+      final old = _report(
+        wpm: 5,
+        proportionalPaceScore: 100 * (5 / 140),
+        numericalFillerScore: 95,
+      );
+      await Hive.box<PerformanceReport>(
+        HiveBoxNames.performanceReports,
+      ).put(old.reportId, old);
+      await Hive.close();
+      final path =
+          '${directory.path}${Platform.pathSeparator}${HiveBoxNames.performanceReports}.hive';
+      final before = await File(path).readAsBytes();
+      Hive.registerAdapter(PerformanceReportAdapter(), override: true);
+      await reopen();
+      final stored = repository.getPerformanceReportBySessionId(
+        'nullable-session',
+      )!;
+      expect(stored.speechAudioIncomplete, isNull);
+      expect(stored.numericalFillerScore, 95);
+      await Hive.close();
+      expect(await File(path).readAsBytes(), before);
+    },
+  );
+
+  test(
+    'pre-v2 P1 bytes remain unchanged and a coincidental 100 is not relabeled v2',
+    () async {
+      final transcript = List.filled(150, 'speech').join(' ');
+      await repository.saveCompletedRehearsal(
+        practiceSession: _session(transcript: transcript),
+      );
+      Hive.registerAdapter(_V1ReportAdapter(), override: true);
+      final old = _report(
+        wpm: 150,
+        proportionalPaceScore: 100,
+        transcript: transcript,
+      );
+      await Hive.box<PerformanceReport>(
+        HiveBoxNames.performanceReports,
+      ).put(old.reportId, old);
+      await Hive.close();
+      final path =
+          '${directory.path}${Platform.pathSeparator}${HiveBoxNames.performanceReports}.hive';
+      final before = await File(path).readAsBytes();
+      Hive.registerAdapter(PerformanceReportAdapter(), override: true);
+      await reopen();
+      final stored = repository.getPerformanceReportBySessionId(
+        'nullable-session',
+      )!;
+      expect(stored.proportionalPaceScore, 100);
+      expect(stored.paceScoringPolicyId, isNull);
+      expect(stored.numericalFillerScore, isNull);
+      expect(stored.fillerScoringPolicyId, isNull);
+      final loaded = repository.getPracticeSessions().single;
+      expect(loaded.speakingPace.wordsPerMinute, 150);
+      expect(loaded.performanceScoring.pace.score, isNull);
+      expect(
+        loaded.performanceScoring.pace.unavailableReason,
+        contains('earlier policy'),
+      );
+      await Hive.close();
+      expect(await File(path).readAsBytes(), before);
+    },
+  );
+
+  test(
+    'Phase 4B.3 30-field reports retain pace provenance without backfilling filler scores',
+    () async {
+      await repository.saveCompletedRehearsal(practiceSession: _session());
+      Hive.registerAdapter(
+        _V1ReportAdapter(includePacePolicy: true),
+        override: true,
+      );
+      final old = _report(wpm: 5, proportionalPaceScore: 100 * (5 / 140));
+      await Hive.box<PerformanceReport>(
+        HiveBoxNames.performanceReports,
+      ).put(old.reportId, old);
+      await Hive.close();
+      final path =
+          '${directory.path}${Platform.pathSeparator}${HiveBoxNames.performanceReports}.hive';
+      final before = await File(path).readAsBytes();
+      Hive.registerAdapter(PerformanceReportAdapter(), override: true);
+      await reopen();
+      final stored = repository.getPerformanceReportBySessionId(
+        'nullable-session',
+      )!;
+      expect(stored.paceScoringPolicyId, PerformanceScoringPolicy.currentId);
+      expect(stored.proportionalPaceScore, closeTo(100 * (5 / 140), 1e-10));
+      expect(stored.numericalFillerScore, isNull);
+      expect(stored.fillerScoringPolicyId, isNull);
+      expect(
+        repository
+            .getPracticeSessions()
+            .single
+            .performanceScoring
+            .fillers
+            .score,
+        isNull,
+      );
+      await Hive.close();
+      expect(await File(path).readAsBytes(), before);
+    },
+  );
+
+  test(
     'Measured head direction round trips using existing nullable camera fields',
     () async {
       await repository.saveCompletedRehearsal(
@@ -315,6 +501,45 @@ void main() {
         loaded.measuredCoachingTips.join(' '),
         contains('not eye contact or audience engagement'),
       );
+    },
+  );
+
+  test(
+    'Phase 4C 32-field records stay unchanged and are not backfilled with overall scores',
+    () async {
+      await repository.saveCompletedRehearsal(practiceSession: _session());
+      Hive.registerAdapter(
+        _V1ReportAdapter(includePacePolicy: true, includeFillerFields: true),
+        override: true,
+      );
+      final old = _report(
+        wpm: 5,
+        proportionalPaceScore: 100 * (5 / 140),
+        numericalFillerScore: 95,
+      );
+      await Hive.box<PerformanceReport>(
+        HiveBoxNames.performanceReports,
+      ).put(old.reportId, old);
+      await Hive.close();
+      final path =
+          '${directory.path}${Platform.pathSeparator}${HiveBoxNames.performanceReports}.hive';
+      final before = await File(path).readAsBytes();
+      Hive.registerAdapter(PerformanceReportAdapter(), override: true);
+      await reopen();
+      final stored = repository.getPerformanceReportBySessionId(
+        'nullable-session',
+      )!;
+      expect(stored.numericalFillerScore, 95);
+      expect(stored.fillerScoringPolicyId, PerformanceScoringPolicy.fillerId);
+      expect(stored.numericalOverallScore, isNull);
+      expect(stored.overallScoringPolicyId, isNull);
+      expect(stored.postureValidMicroseconds, isNull);
+      expect(
+        repository.getPracticeSessions().single.provisionalOverallScore,
+        isNull,
+      );
+      await Hive.close();
+      expect(await File(path).readAsBytes(), before);
     },
   );
 
@@ -709,7 +934,7 @@ void main() {
       await repository.saveCompletedRehearsal(practiceSession: _session());
       await repository.savePerformanceReport(_report());
       await repository.savePerformanceReport(
-        _report(wpm: 80, proportionalPaceScore: 100 * (80 / 120)),
+        _report(wpm: 80, proportionalPaceScore: 100 * (80 / 140)),
       );
       for (final invalid in <PerformanceReport>[
         _report(paceScore: -1),
@@ -729,6 +954,16 @@ void main() {
         _report(wpm: 80, proportionalPaceScore: double.nan),
         _report(wpm: 80, proportionalPaceScore: double.infinity),
         _report(wpm: 80, proportionalPaceScore: 50),
+        _report(
+          wpm: 80,
+          proportionalPaceScore: 100 * (80 / 140),
+          pacePolicy: null,
+        ),
+        _report(
+          wpm: 80,
+          proportionalPaceScore: 100 * (80 / 140),
+          pacePolicy: 'phase4b.p1-proportional-v1',
+        ),
         _report(proportionalPaceScore: 50),
         _report(paceScore: 94),
         _report(fillerScore: 100),
@@ -747,7 +982,7 @@ void main() {
         repository
             .getPerformanceReportBySessionId('nullable-session')!
             .proportionalPaceScore,
-        closeTo(100 * (80 / 120), 1e-10),
+        closeTo(100 * (80 / 140), 1e-10),
       );
     },
   );

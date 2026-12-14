@@ -5,7 +5,6 @@ import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:permission_handler/permission_handler.dart';
 import 'package:speaksync_prototype/app.dart';
-import 'package:speaksync_prototype/core/app_config.dart';
 import 'package:speaksync_prototype/models/practice_settings.dart';
 import 'package:speaksync_prototype/screens/practice_flow.dart';
 import 'package:speaksync_prototype/services/internet_connectivity_service.dart';
@@ -316,6 +315,64 @@ void main() {
     await tester.pump();
     expect(recorder.stops, 1);
     expect(state.currentReport?.duration.inSeconds, 10);
+    await tester.pumpWidget(const SizedBox());
+    await tester.pump();
+  });
+
+  testWidgets(
+    'muting during rehearsal marks the final speech capture incomplete',
+    (tester) async {
+      final recorder = _Recorder();
+      final state = await preview(tester, recorder, liveFeedback: false);
+      await tester.ensureVisible(find.byKey(const Key('ready_rehearsal')));
+      await tester.tap(find.byKey(const Key('ready_rehearsal')));
+      await tester.pump();
+      await tester.pump(const Duration(seconds: 3));
+      await tester.pump();
+      await tester.ensureVisible(find.byKey(const Key('toggle_microphone')));
+      await tester.tap(find.byKey(const Key('toggle_microphone')));
+      await tester.pump();
+      await tester.tap(find.byKey(const Key('toggle_microphone')));
+      await tester.pump();
+      await tester.ensureVisible(find.byKey(const Key('end_session')));
+      await tester.tap(find.byKey(const Key('end_session')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('confirm_end_session')));
+      await tester.pump();
+      await tester.pump();
+      expect(state.currentReport?.speechAudioIncomplete, isTrue);
+      expect(state.currentReport?.provisionalOverallScore, isNull);
+      await tester.pumpWidget(const SizedBox());
+      await tester.pump();
+    },
+  );
+
+  testWidgets('backgrounding active rehearsal marks speech capture uncertain', (
+    tester,
+  ) async {
+    final recorder = _Recorder();
+    final state = await preview(tester, recorder, liveFeedback: false);
+    await tester.ensureVisible(find.byKey(const Key('ready_rehearsal')));
+    await tester.tap(find.byKey(const Key('ready_rehearsal')));
+    await tester.pump();
+    await tester.pump(const Duration(seconds: 3));
+    await tester.pump();
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.hidden);
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.paused);
+    await tester.pump();
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.hidden);
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+    await tester.pump();
+    await tester.ensureVisible(find.byKey(const Key('end_session')));
+    await tester.tap(find.byKey(const Key('end_session')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('confirm_end_session')));
+    await tester.pump();
+    await tester.pump();
+    expect(state.currentReport?.speechAudioIncomplete, isTrue);
+    expect(state.currentReport?.provisionalOverallScore, isNull);
     await tester.pumpWidget(const SizedBox());
     await tester.pump();
   });
@@ -631,7 +688,6 @@ void main() {
       await tester.pumpWidget(const SizedBox());
       await tester.pump();
     },
-    skip: !AppConfig.hasGroqApiKey,
   );
 
   testWidgets('Manual simulation controls are absent from student rehearsal', (
@@ -933,7 +989,7 @@ void main() {
     tester,
   ) async {
     final recorder = _Recorder();
-    final whisper = _LiveWhisper(() async => List.filled(20, 'word').join(' '));
+    final whisper = _LiveWhisper(() async => List.filled(25, 'word').join(' '));
     await preview(
       tester,
       recorder,
@@ -951,7 +1007,7 @@ void main() {
     await tester.pump();
     expect(whisper.requests, 1);
     expect(find.text('Pace: Target'), findsOneWidget);
-    expect(find.text('120 WPM recent average'), findsOneWidget);
+    expect(find.text('150 WPM recent average'), findsOneWidget);
     expect(find.textContaining('Filler detected:'), findsNothing);
     await tester.pumpWidget(const SizedBox());
     await tester.pump();
@@ -1001,6 +1057,5 @@ void main() {
       expect(state.sessions.length, savedCount);
       expect(find.text('Open preview'), findsOneWidget);
     },
-    skip: !AppConfig.hasGroqApiKey,
   );
 }

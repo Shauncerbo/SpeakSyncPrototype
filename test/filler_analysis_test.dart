@@ -71,7 +71,7 @@ void main() {
     expect(result.total, 5);
     expect(result.offsets['kuan'], [0, 7, 13, 20, 26]);
     expect(result.perMinute, 5);
-    expect(result.classification, 'Low / Acceptable');
+    expect(result.classification, 'Low');
   });
 
   test("Ku'an matching does not count fragments or unrelated apostrophes", () {
@@ -92,8 +92,8 @@ void main() {
     for (final entry in {
       0: 'Very Low',
       1: 'Very Low',
-      2: 'Low / Acceptable',
-      5: 'Low / Acceptable',
+      2: 'Low',
+      5: 'Low',
       6: 'Elevated',
       11: 'Elevated',
       12: 'High',
@@ -105,12 +105,35 @@ void main() {
     expect(analyze('kuan kuan kuan', 120).classification, 'Very Low');
     expect(
       analyze(List.filled(11, 'kuan').join(' '), 120).classification,
-      'Low / Acceptable',
+      'Low',
     );
     expect(
       analyze(List.filled(23, 'kuan').join(' '), 120).classification,
       'Elevated',
     );
+  });
+
+  test('fractional filler frequency boundaries use unrounded values', () {
+    for (final entry in <(double, String)>[
+      (1.99, 'Very Low'),
+      (2, 'Low'),
+      (5.99, 'Low'),
+      (6, 'Elevated'),
+      (11.99, 'Elevated'),
+      (12, 'High'),
+      (20, 'High'),
+    ]) {
+      final text = List.filled(100, 'kuan').join(' ');
+      final duration = Duration(
+        microseconds: (100 * 60 * Duration.microsecondsPerSecond / entry.$1)
+            .round(),
+      );
+      expect(
+        FillerAnalysis.fromTranscript(text, duration).classification,
+        entry.$2,
+        reason: '${entry.$1} per minute',
+      );
+    }
   });
 
   test(
@@ -147,7 +170,7 @@ void main() {
         ),
       );
       expect(find.text('3 total occurrences'), findsOneWidget);
-      expect(find.text('1.5'), findsOneWidget);
+      expect(find.text('1.50'), findsOneWidget);
       expect(find.text('fillers/min'), findsOneWidget);
       expect(find.text('Very Low'), findsOneWidget);
       await tester.pumpWidget(

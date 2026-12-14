@@ -619,20 +619,32 @@ class StatusCard extends StatelessWidget {
   }
 }
 
+/// The same valid-interval coverage explanation on new and saved reports.
+class VisualCoverageBanner extends StatelessWidget {
+  const VisualCoverageBanner({super.key, required this.session});
+  final PracticeSession session;
+
+  @override
+  Widget build(BuildContext context) {
+    String display(double? coverage) =>
+        coverage == null ? 'Unavailable' : '${coverage.toStringAsFixed(1)}%';
+    return InfoBanner(
+      icon: Icons.visibility_outlined,
+      title: 'Visual analysis coverage',
+      message:
+          'Posture: ${display(session.postureCoverage)} · Camera: ${display(session.cameraCoverage)} of rehearsal time. Low coverage can limit how representative the score is.',
+    );
+  }
+}
+
 class ScoreRing extends StatelessWidget {
   const ScoreRing({super.key, required this.score, this.size = 150});
-  final int? score;
+  final double? score;
   final double size;
 
   @override
   Widget build(BuildContext context) {
-    final color = score == null
-        ? const Color(0xFF617085)
-        : score! >= 80
-        ? successGreen
-        : score! >= 70
-        ? warningOrange
-        : errorRed;
+    final color = score == null ? const Color(0xFF617085) : accentTeal;
     return Semantics(
       label: score == null
           ? 'Overall score not available'
@@ -658,9 +670,9 @@ class ScoreRing extends StatelessWidget {
               mainAxisSize: MainAxisSize.min,
               children: [
                 Text(
-                  score == null ? '—' : '$score',
+                  score == null ? '—' : score!.toStringAsFixed(2),
                   style: TextStyle(
-                    fontSize: size * .3,
+                    fontSize: size * .23,
                     height: 1,
                     fontWeight: FontWeight.w900,
                     color: navy,
@@ -794,7 +806,7 @@ class ProgressChart extends StatelessWidget {
         height: 160,
         child: Center(
           child: Text(
-            'Score trend unavailable. A validated scoring policy is not implemented yet.',
+            'Overall score trends are not available in this version.',
             textAlign: TextAlign.center,
           ),
         ),

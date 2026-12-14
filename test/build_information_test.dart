@@ -19,16 +19,18 @@ void main() {
             (_) async => {
               'version': '1.0.0',
               'buildNumber': '1',
-              'phase': 'Phase 4B.1',
+              'phase': 'Phase 4D.3',
               'buildId': 'test-build',
             },
           );
       final info = await BuildInformation.load();
       expect(info?.version, '1.0.0');
       expect(info?.buildNumber, '1');
-      expect(info?.phase, 'Phase 4B.1');
+      expect(info?.phase, 'Phase 4D.3');
       expect(info?.buildId, 'test-build');
-      expect(info?.scoringPolicy, 'phase4b.p1-proportional-v1');
+      expect(info?.scoringPolicy, 'phase4b3.p1-proportional-v2');
+      expect(info?.fillerScoringPolicy, 'phase4c.filler-bounded-linear-v1');
+      expect(info?.overallScoringPolicy, 'phase4d1.overall-weighted-v1');
     },
   );
 

@@ -285,6 +285,7 @@ void main() {
         overallScore: null,
         paceScore: null,
         proportionalPaceScore: expected,
+        paceScoringPolicyId: PerformanceScoringPolicy.currentId,
         fillerScore: null,
         postureScore: null,
         attentionScore: null,
@@ -306,6 +307,7 @@ void main() {
       var report = repository.getPerformanceReportBySessionId(completed.id)!;
       expect(report.paceScore, isNull);
       expect(report.proportionalPaceScore, closeTo(expected, 1e-10));
+      expect(report.paceScoringPolicyId, PerformanceScoringPolicy.currentId);
 
       await Hive.close();
       repository = HiveRepository();
@@ -316,6 +318,7 @@ void main() {
       expect(report.wordsPerMinute, closeTo(80, 1e-10));
       expect(report.proportionalPaceScore, closeTo(expected, 1e-10));
       expect(restored.proportionalPaceScore, closeTo(expected, 1e-10));
+      expect(restored.paceScoringPolicyId, PerformanceScoringPolicy.currentId);
       expect(restored.performanceScoring.pace.score, closeTo(expected, 1e-10));
       expect(restored.performanceScoring.overall.score, isNull);
     },

@@ -17,14 +17,17 @@ Fractional rates use continuous bands without rounding before classification:
 | Fillers/minute | Interpretation |
 | --- | --- |
 | 0 to less than 2 | Very Low |
-| 2 to less than 6 | Low / Acceptable |
+| 2 to less than 6 | Low |
 | 6 to less than 12 | Elevated |
 | 12 and above | High |
 
 A valid transcript without fillers gives zero and Very Low. Missing/empty text
 gives Not available. Zero duration preserves detected counts but leaves the rate
-unavailable. This does not calculate a final 0–100 filler score. WPM and the
-existing simulated scores are unchanged.
+unavailable. For eligible new rehearsals, the provisional researcher-defined
+score is `max(0, 100 - 5 * FPM)`, using the unrounded final-transcript rate.
+It is not academically validated. Zero detected fillers with valid speech gives
+100; unavailable speech data does not. Scores and their policy metadata are
+not retroactively added to older reports.
 
 ## Storage
 

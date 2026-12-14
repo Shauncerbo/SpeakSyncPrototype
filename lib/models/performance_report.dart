@@ -36,6 +36,16 @@ class PerformanceReport {
     this.validFaceAnalysisMilliseconds,
     this.cameraFramingMilliseconds,
     this.proportionalPaceScore,
+    this.paceScoringPolicyId,
+    this.numericalFillerScore,
+    this.fillerScoringPolicyId,
+    this.numericalOverallScore,
+    this.overallScoringPolicyId,
+    this.postureAcceptableMicroseconds,
+    this.postureValidMicroseconds,
+    this.cameraFacingMicroseconds,
+    this.cameraValidMicroseconds,
+    this.speechAudioIncomplete,
   });
 
   @HiveField(0)
@@ -135,4 +145,40 @@ class PerformanceReport {
   /// reinterpreting or rewriting historical prototype values.
   @HiveField(28)
   final double? proportionalPaceScore;
+
+  /// Null on earlier records: their P1 score must not be identified as v2.
+  @HiveField(29)
+  final String? paceScoringPolicyId;
+
+  /// Phase 4C final-transcript score; distinct from legacy [fillerScore].
+  @HiveField(30)
+  final double? numericalFillerScore;
+
+  /// Null on records that were not scored under a known filler policy.
+  @HiveField(31)
+  final String? fillerScoringPolicyId;
+
+  @HiveField(32)
+  final double? numericalOverallScore;
+
+  @HiveField(33)
+  final String? overallScoringPolicyId;
+
+  /// Raw valid-interval evidence, not reconstructed from rounded percentages.
+  @HiveField(34)
+  final int? postureAcceptableMicroseconds;
+
+  @HiveField(35)
+  final int? postureValidMicroseconds;
+
+  @HiveField(36)
+  final int? cameraFacingMicroseconds;
+
+  @HiveField(37)
+  final int? cameraValidMicroseconds;
+
+  /// True when muted or backgrounded during active practice (capture may be incomplete).
+  /// Null means an older report did not record this evidence.
+  @HiveField(38)
+  final bool? speechAudioIncomplete;
 }

@@ -133,12 +133,12 @@ prototype-generated until real speech processing is implemented.
 | `totalWords` | Integer | - | Required, non-negative |
 | `wordsPerMinute` | Double? | - | Actual final-transcript WPM, null when unavailable |
 | `paceScore` | Integer? | - | Null in new reports: scoring policy not implemented |
-| `fillerScore` | Integer? | - | Null in new reports: scoring policy not implemented |
+| `fillerScore` | Integer? | - | Hive field 5: legacy score; null on new reports and never treated as the Phase 4C score |
 | `goodPostureSeconds` | Integer? | - | Genuine acceptable-pose time, otherwise null |
 | `postureScore` | Integer? | - | Rounded acceptable-time percentage, only with sufficient valid coverage; not a validated educational score |
 | `cameraFacingSeconds` | Integer? | - | Genuine head-facing time, otherwise null |
 | `cameraScore` | Integer? | - | Rounded estimated head-facing percentage, only with sufficient valid coverage; not eye contact |
-| `overallScore` | Integer? | - | Null in new reports: scoring policy not implemented |
+| `overallScore` | Integer? | - | Hive field 10: legacy integer, null in new reports; never treated as the Phase 4D.1 score |
 | `coachingTips` | List<String> | - | Final measurement-based advice; legacy tips are not trusted by the UI |
 | `textTranscript` | String | - | Optional |
 | `createdAt` | DateTime | - | Required |
@@ -148,12 +148,28 @@ prototype-generated until real speech processing is implemented.
 | `validPostureSeconds` | Integer? | - | Hive field 25: valid Pose coverage; null for legacy records |
 | `validFaceAnalysisMilliseconds` | Integer? | - | Hive field 26: valid Face coverage; null for legacy records |
 | `cameraFramingMilliseconds` | Map<String, Integer>? | - | Optional Hive field 27: valid milliseconds classified tooClose, proper, tooFar; unavailable intervals excluded |
+| `proportionalPaceScore` | double? | - | Hive field 28: provisional P1 score, nullable |
+| `paceScoringPolicyId` | String? | - | Hive field 29: policy identifier for the stored P1 score; null for older records |
+| `numericalFillerScore` | double? | - | Hive field 30: provisional final-transcript bounded-linear filler score; null when unavailable |
+| `fillerScoringPolicyId` | String? | - | Hive field 31: `phase4c.filler-bounded-linear-v1` for the stored score; null for older records |
+| `numericalOverallScore` | double? | - | Hive field 32: unrounded provisional weighted score when all components are available |
+| `overallScoringPolicyId` | String? | - | Hive field 33: `phase4d1.overall-weighted-v1` when a compatible score is saved |
+| `postureAcceptableMicroseconds` | int? | - | Hive field 34: tracked acceptable-pose time in microseconds |
+| `postureValidMicroseconds` | int? | - | Hive field 35: tracked valid-pose analysis time in microseconds |
+| `cameraFacingMicroseconds` | int? | - | Hive field 36: tracked camera-facing time in microseconds |
+| `cameraValidMicroseconds` | int? | - | Hive field 37: tracked valid face-analysis time in microseconds |
+| `speechAudioIncomplete` | bool? | - | Hive field 38: true when the microphone was muted or the app backgrounded during active rehearsal; null on older reports where capture completeness is unknown |
 
-Existing field indexes 0–26, type ID 5 and script-comparison fields 17–24 are
-unchanged. The optional field 27 supplements older records without rewriting
-them. Saved monitoring choices remain in `RehearsalSession` and are restored
+Existing field indexes 0–37 and type ID 5 are unchanged. Field 38 is optional.
+New reports marked incomplete retain their partial transcript but have no speech
+or overall scores. Old null markers do not prove the earlier recording was complete;
+previously stored scores remain visible, but those attempts are excluded from ranking.
+Old records are not rewritten or silently rescored; old apps may
+ignore or discard new fields when rewriting a report, so downgrades are unsafe.
+See [Phase 4B.3](phase_4b3_pace_policy.md). Saved monitoring choices remain in `RehearsalSession` and are restored
 to the runtime `PracticeSession`; they gate advice and measured-result displays.
 See [Phase 4A](phase_4a_measurement_coaching.md) for availability and compatibility.
+See [Phase 4D.1](phase_4d1_overall_policy.md) for precise visual evidence and overall scoring provenance.
 
 ## 9. Temporary PracticeSettings
 

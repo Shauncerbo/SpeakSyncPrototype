@@ -30,7 +30,7 @@ class ProvisionalScoringPanel extends StatelessWidget {
                   SizedBox(width: 9),
                   Expanded(
                     child: Text(
-                      'Provisional Scores use researcher-designed criteria that are not yet academically validated.',
+                      'Scores are provisional and not yet academically validated.',
                       style: TextStyle(
                         color: Color(0xFF7A4A00),
                         fontSize: 13,
@@ -49,9 +49,36 @@ class ProvisionalScoringPanel extends StatelessWidget {
             ],
             _ScoreExplanation(component: summary.overall, overall: true),
             const SizedBox(height: 8),
-            Text(
-              'Scoring policy: ${summary.policyId}',
-              style: const TextStyle(color: Color(0xFF617085), fontSize: 11),
+            ExpansionTile(
+              key: const Key('score_calculation_details'),
+              tilePadding: EdgeInsets.zero,
+              childrenPadding: const EdgeInsets.only(bottom: 8),
+              title: const Text(
+                'How scores are calculated',
+                style: TextStyle(
+                  color: navy,
+                  fontWeight: FontWeight.w700,
+                  fontSize: 14,
+                ),
+              ),
+              children: [
+                for (final (index, component) in summary.components.indexed)
+                  _ScoreDetails(
+                    component: component,
+                    weight: const ['25%', '30%', '25%', '20%'][index],
+                  ),
+                _ScoreDetails(component: summary.overall),
+                Align(
+                  alignment: Alignment.centerLeft,
+                  child: Text(
+                    'Pace policy: ${summary.policyId}\nFiller policy: ${PerformanceScoringPolicy.fillerId}\nOverall policy: ${PerformanceScoringPolicy.overallId}',
+                    style: const TextStyle(
+                      color: Color(0xFF617085),
+                      fontSize: 11,
+                    ),
+                  ),
+                ),
+              ],
             ),
           ],
         ),
@@ -98,7 +125,7 @@ class _ScoreExplanation extends StatelessWidget {
     );
     return Padding(
       key: Key('provisional_score_${_keyPart(component.label)}'),
-      padding: const EdgeInsets.symmetric(vertical: 13),
+      padding: const EdgeInsets.symmetric(vertical: 10),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
@@ -123,18 +150,19 @@ class _ScoreExplanation extends StatelessWidget {
             },
           ),
           const SizedBox(height: 6),
-          Text(
-            component.measurement,
-            style: const TextStyle(
-              color: Color(0xFF334155),
-              fontSize: 13,
-              fontWeight: FontWeight.w700,
+          if (component.measurement != 'Not available')
+            Text(
+              component.measurement,
+              style: const TextStyle(
+                color: Color(0xFF334155),
+                fontSize: 13,
+                fontWeight: FontWeight.w700,
+              ),
             ),
-          ),
           if (component.category != null) ...[
             const SizedBox(height: 3),
             Text(
-              'Table 7 category: ${component.category}',
+              component.category!,
               style: const TextStyle(
                 color: primaryBlue,
                 fontSize: 12,
@@ -142,19 +170,10 @@ class _ScoreExplanation extends StatelessWidget {
               ),
             ),
           ],
-          const SizedBox(height: 5),
-          Text(
-            component.calculation,
-            style: const TextStyle(
-              color: Color(0xFF617085),
-              fontSize: 12,
-              height: 1.4,
-            ),
-          ),
           if (component.unavailableReason != null) ...[
             const SizedBox(height: 5),
             Text(
-              component.unavailableReason!,
+              _shortReason(component.unavailableReason!, overall: overall),
               style: const TextStyle(
                 color: warningOrange,
                 fontSize: 12,
@@ -168,8 +187,69 @@ class _ScoreExplanation extends StatelessWidget {
     );
   }
 
+  static String _shortReason(String reason, {required bool overall}) {
+    final lower = reason.toLowerCase();
+    if (lower.contains('interrupted')) return 'Recording was interrupted.';
+    if (lower.contains('disabled')) return 'Monitoring was off.';
+    if (lower.contains('demo')) return 'Not available for demo data.';
+    if (lower.contains('transcript') && lower.contains('required')) {
+      return 'A speech transcript is needed.';
+    }
+    if (lower.contains('duration') && lower.contains('not positive')) {
+      return 'Rehearsal duration is unavailable.';
+    }
+    if (lower.contains('at least') && lower.contains('analysis')) {
+      return 'Not enough valid camera analysis.';
+    }
+    if (overall) return 'A complete, compatible score is needed.';
+    if (lower.contains('historical') ||
+        lower.contains('legacy') ||
+        lower.contains('policy')) {
+      return 'A compatible saved score is unavailable.';
+    }
+    return 'Valid score data is unavailable.';
+  }
+
   static String _keyPart(String label) => label
       .toLowerCase()
       .replaceAll(RegExp(r'[^a-z0-9]+'), '_')
       .replaceAll(RegExp(r'^_|_$'), '');
+}
+
+class _ScoreDetails extends StatelessWidget {
+  const _ScoreDetails({required this.component, this.weight});
+
+  final ProvisionalComponentScore component;
+  final String? weight;
+
+  @override
+  Widget build(BuildContext context) => Padding(
+    padding: const EdgeInsets.only(bottom: 12),
+    child: Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(
+          '${component.label}${weight == null ? '' : ' · $weight'}',
+          style: const TextStyle(color: navy, fontWeight: FontWeight.w700),
+        ),
+        Text(
+          component.calculation,
+          style: const TextStyle(
+            color: Color(0xFF617085),
+            fontSize: 12,
+            height: 1.4,
+          ),
+        ),
+        if (component.unavailableReason != null)
+          Text(
+            component.unavailableReason!,
+            style: const TextStyle(
+              color: warningOrange,
+              fontSize: 12,
+              height: 1.35,
+            ),
+          ),
+      ],
+    ),
+  );
 }
