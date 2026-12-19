@@ -43,9 +43,12 @@ void main() {
     'login keyboard': () => const LoginScreen(),
     'register keyboard': () => const RegisterScreen(),
     'home': () => const MainShell(),
-    'progress': () => const MainShell(initialIndex: 1),
-    'settings': () => const MainShell(initialIndex: 2),
-    'privacy dialog': () => const MainShell(initialIndex: 2),
+    'rehearsals': () =>
+        const MainShell(initialIndex: MainShell.rehearsalsIndex),
+    'progress': () => const MainShell(initialIndex: MainShell.progressIndex),
+    'settings': () => const MainShell(initialIndex: MainShell.settingsIndex),
+    'privacy dialog': () =>
+        const MainShell(initialIndex: MainShell.settingsIndex),
     'setup': () => const PracticeSetupScreen(),
     'device check': () => const DeviceCheckScreen(),
     'preview': () => RehearsalScreen(
@@ -173,6 +176,22 @@ void main() {
                 expect(size.height, lessThan(tester.view.physicalSize.height));
               }
               if (screen.key == 'rehearsal') {
+                // Session actions remain reachable without scrolling past the
+                // preview or live measurement cards.
+                final end = find.byKey(const Key('end_session'));
+                final restart = find.byKey(const Key('restart_session'));
+                final viewport =
+                    Offset.zero &
+                    (tester.view.physicalSize / tester.view.devicePixelRatio);
+                expect(viewport.contains(tester.getCenter(end)), isTrue);
+                expect(viewport.contains(tester.getCenter(restart)), isTrue);
+                expect(
+                  find.descendant(
+                    of: find.byKey(const Key('camera_position_metric')),
+                    matching: find.byType(LinearProgressIndicator),
+                  ),
+                  findsNothing,
+                );
                 final meter = find.byWidgetPredicate(
                   (widget) =>
                       widget is Semantics &&

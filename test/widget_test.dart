@@ -5,6 +5,8 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:speaksync_prototype/app.dart';
 import 'package:speaksync_prototype/models/practice_session.dart';
 import 'package:speaksync_prototype/screens/practice_flow.dart';
+import 'package:speaksync_prototype/screens/progress_screens.dart';
+import 'package:speaksync_prototype/services/topic_attempt_tracking.dart';
 import 'package:speaksync_prototype/services/internet_connectivity_service.dart';
 import 'package:speaksync_prototype/state/app_state.dart';
 import 'package:speaksync_prototype/widgets/pose_landmark_overlay.dart';
@@ -107,6 +109,7 @@ void main() {
     String duration = '3 minutes',
     bool openPreview = true,
     bool liveFeedback = false,
+    Future<void> Function()? onMonitoring,
   }) async {
     await tester.enterText(
       find.byKey(const Key('speech_title')),
@@ -116,14 +119,18 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.text('Impromptu').last);
     await tester.pumpAndSettle();
-    await tester.tap(find.byKey(const Key('language_mode')));
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('Mixed Language').last);
-    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('language_mode')), findsNothing);
+    expect(find.text('Speech delivery: English'), findsOneWidget);
     await tester.tap(find.byKey(const Key('duration')));
     await tester.pumpAndSettle();
     await tester.tap(find.text(duration).last);
     await tester.pumpAndSettle();
+    await tester.ensureVisible(find.byKey(const Key('setup_details_continue')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('setup_details_continue')));
+    await tester.pumpAndSettle();
+    expect(find.text('Monitoring Preferences'), findsOneWidget);
+    await onMonitoring?.call();
     final liveFeedbackSwitch = find.byKey(const Key('setup_live_feedback'));
     await tester.ensureVisible(liveFeedbackSwitch);
     if (tester.widget<SwitchListTile>(liveFeedbackSwitch).value !=
@@ -132,6 +139,7 @@ void main() {
       await tester.pump();
     }
     await tester.ensureVisible(find.byKey(const Key('setup_continue')));
+    await tester.pumpAndSettle();
     await tester.tap(find.byKey(const Key('setup_continue')));
     await tester.pumpAndSettle();
     expect(find.byType(DeviceCheckScreen), findsOneWidget);
@@ -139,6 +147,7 @@ void main() {
     expect(find.byKey(const Key('rehearsal_timer')), findsNothing);
     if (openPreview) {
       await tester.ensureVisible(find.byKey(const Key('start_rehearsal')));
+      await tester.pumpAndSettle();
       await tester.tap(find.byKey(const Key('start_rehearsal')));
       await tester.pumpAndSettle();
     }
@@ -178,6 +187,12 @@ void main() {
       findsOneWidget,
     );
     expect(find.byType(CircularProgressIndicator), findsOneWidget);
+    await tester.pump(const Duration(milliseconds: 2500));
+    expect(find.byKey(const Key('splash_waveform')), findsOneWidget);
+    expect(find.byKey(const Key('onboarding_skip')), findsNothing);
+    await tester.pump(const Duration(milliseconds: 500));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('onboarding_skip')), findsOneWidget);
   });
 
   testWidgets('2. Get Started opens main app', (tester) async {
@@ -221,8 +236,9 @@ void main() {
   testWidgets('3. Start Practice opens setup', (tester) async {
     await setPhoneSize(tester);
     await openHome(tester);
-    expect(find.byKey(const Key('quick_start_practice')), findsOneWidget);
-    await tester.tap(find.byKey(const Key('quick_start_practice')));
+    expect(find.byKey(const Key('quick_start_practice')), findsNothing);
+    expect(find.text('Start Practice'), findsOneWidget);
+    await tester.tap(find.byKey(const Key('start_practice')));
     await tester.pumpAndSettle();
 
     expect(find.text('Practice Setup'), findsOneWidget);
@@ -237,8 +253,9 @@ void main() {
     await openHome(tester);
     await openSetup(tester);
 
-    await tester.ensureVisible(find.byKey(const Key('setup_continue')));
-    await tester.tap(find.byKey(const Key('setup_continue')));
+    await tester.ensureVisible(find.byKey(const Key('setup_details_continue')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('setup_details_continue')));
     await tester.pump();
 
     expect(find.text('Please enter a speech title.'), findsOneWidget);
@@ -253,6 +270,8 @@ void main() {
     await enterValidSetup(tester);
 
     expect(find.text('Camera Preview'), findsOneWidget);
+    expect(find.text('Step 3 of 3'), findsOneWidget);
+    expect(find.byKey(const Key('ambient_noise_status')), findsOneWidget);
     expect(find.byKey(const Key('rehearsal_readiness')), findsOneWidget);
     expect(find.byKey(const Key('rehearsal_timer')), findsNothing);
     expect(find.byKey(const Key('toggle_microphone')), findsNothing);
@@ -282,13 +301,7 @@ void main() {
         scriptField,
         'Good morning. This is my manually entered reference script.',
       );
-      final languageField = find.byKey(const Key('language_mode'));
-      await tester.ensureVisible(languageField);
-      await tester.pumpAndSettle();
-      await tester.tap(languageField);
-      await tester.pumpAndSettle();
-      await tester.tap(find.text('Mixed Language').last);
-      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('language_mode')), findsNothing);
       final durationField = find.byKey(const Key('duration'));
       await tester.ensureVisible(durationField);
       await tester.pumpAndSettle();
@@ -296,12 +309,20 @@ void main() {
       await tester.pumpAndSettle();
       await tester.tap(find.text('1 minute').last);
       await tester.pumpAndSettle();
+      await tester.ensureVisible(
+        find.byKey(const Key('setup_details_continue')),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('setup_details_continue')));
+      await tester.pumpAndSettle();
       await tester.ensureVisible(find.byKey(const Key('setup_continue')));
+      await tester.pumpAndSettle();
       await tester.tap(find.byKey(const Key('setup_continue')));
       await tester.pumpAndSettle();
 
       expect(find.byType(DeviceCheckScreen), findsOneWidget);
       expect(state.currentSetup?.speechType, speechType);
+      expect(state.currentSetup?.languageMode, 'Automatic');
       expect(
         state.currentSetup?.speechContent,
         'Good morning. This is my manually entered reference script.',
@@ -432,6 +453,7 @@ void main() {
     await openRehearsal(tester);
 
     expect(find.byKey(const Key('toggle_microphone')), findsOneWidget);
+    expect(find.text('Step 3 of 3'), findsNothing);
     expect(find.byKey(const Key('toggle_camera')), findsOneWidget);
     expect(find.text('Fillers Detected'), findsOneWidget);
     expect(find.byKey(const Key('show_pose_landmarks_toggle')), findsNothing);
@@ -467,20 +489,26 @@ void main() {
     await setPhoneSize(tester);
     final state = await openHome(tester);
     await openSetup(tester);
-    final cameraSwitch = find.byKey(const Key('camera_attention_monitoring'));
-    await tester.ensureVisible(cameraSwitch);
-    expect(tester.widget<SwitchListTile>(cameraSwitch).value, isTrue);
-    expect(tester.widget<SwitchListTile>(cameraSwitch).onChanged, isNotNull);
-    expect(
-      find.text('Estimated head direction, not eye contact (Android)'),
-      findsOneWidget,
+    await enterValidSetup(
+      tester,
+      onMonitoring: () async {
+        final cameraSwitch = find.byKey(
+          const Key('camera_attention_monitoring'),
+        );
+        await tester.ensureVisible(cameraSwitch);
+        await tester.pumpAndSettle();
+        expect(tester.widget<SwitchListTile>(cameraSwitch).value, isTrue);
+        expect(
+          tester.widget<SwitchListTile>(cameraSwitch).onChanged,
+          isNotNull,
+        );
+        expect(find.text('Camera-facing orientation'), findsOneWidget);
+        expect(find.text('Estimated head direction (Android)'), findsOneWidget);
+        await tester.tap(cameraSwitch);
+        await tester.pumpAndSettle();
+        expect(tester.widget<SwitchListTile>(cameraSwitch).value, isFalse);
+      },
     );
-    await tester.tap(cameraSwitch);
-    await tester.pumpAndSettle();
-    expect(tester.widget<SwitchListTile>(cameraSwitch).value, isFalse);
-    await tester.ensureVisible(find.byKey(const Key('speech_title')));
-    await tester.pumpAndSettle();
-    await enterValidSetup(tester);
     expect(state.currentSetup!.monitorCameraAttention, isFalse);
     await tester.pumpWidget(const SizedBox());
     await tester.pump();
@@ -496,10 +524,7 @@ void main() {
     await tester.ensureVisible(find.text('View Privacy Details'));
     await tester.tap(find.text('View Privacy Details'));
     await tester.pumpAndSettle();
-    expect(
-      find.textContaining('Groq Cloud API for OpenAI Whisper'),
-      findsOneWidget,
-    );
+    expect(find.textContaining('DeepInfra for OpenAI Whisper'), findsOneWidget);
     expect(
       find.textContaining(
         'MediaPipe Pose and Face analyze camera frames locally',
@@ -509,7 +534,7 @@ void main() {
     expect(find.textContaining('stored locally using Hive'), findsOneWidget);
     expect(find.textContaining('Crashes or cleanup errors'), findsOneWidget);
     expect(
-      find.textContaining('Immediate deletion by Groq has not been verified'),
+      find.textContaining('cannot verify provider-side deletion'),
       findsOneWidget,
     );
     expect(find.text('No cloud upload or automatic sharing.'), findsNothing);
@@ -562,6 +587,43 @@ void main() {
 
     expect(find.text('Performance Report'), findsOneWidget);
     expect(state.currentReport?.duration, const Duration(minutes: 1));
+  });
+
+  testWidgets('duration options end at 15 minutes and exclude unlimited', (
+    tester,
+  ) async {
+    await setPhoneSize(tester);
+    await openHome(tester);
+    await openSetup(tester);
+    await tester.tap(find.byKey(const Key('duration')));
+    await tester.pumpAndSettle();
+    expect(find.text('15 minutes'), findsOneWidget);
+    expect(find.text('No fixed duration'), findsNothing);
+    await tester.tap(find.text('15 minutes').last);
+    await tester.pumpAndSettle();
+    expect(find.text('15 minutes'), findsOneWidget);
+  });
+
+  testWidgets('15-minute rehearsal ends even when confirmation is open', (
+    tester,
+  ) async {
+    await setPhoneSize(tester);
+    final state = await openHome(tester);
+    await openSetup(tester);
+    await enterValidSetup(tester, duration: '15 minutes');
+    await openRehearsal(tester);
+    expect(find.text('15:00'), findsOneWidget);
+    await tester.ensureVisible(find.byKey(const Key('end_session')));
+    await tester.tap(find.byKey(const Key('end_session')));
+    await tester.pumpAndSettle();
+    expect(find.text('End rehearsal?'), findsOneWidget);
+    await tester.pump(const Duration(minutes: 15));
+    await tester.pump(const Duration(milliseconds: 500));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 500));
+    await pumpUntilFound(tester, find.text('Performance Report'));
+    expect(find.text('Performance Report'), findsOneWidget);
+    expect(state.currentReport?.duration, const Duration(minutes: 15));
   });
 
   testWidgets('Restart confirmation resets timer and allows another restart', (
@@ -677,6 +739,73 @@ void main() {
       findsOneWidget,
     );
   });
+
+  testWidgets(
+    'Phase 5H authenticated rehearsal to saved report, topic and progress workflow',
+    (tester) async {
+      await setPhoneSize(tester);
+      final state = await openHome(tester);
+      expect(state.activeUserId, 'test-user');
+      expect(state.sessions, isEmpty);
+      await openSetup(tester);
+      await enterValidSetup(tester);
+      await openRehearsal(tester);
+      await tester.pump(const Duration(seconds: 5));
+      await tester.tap(find.byKey(const Key('end_session')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('confirm_end_session')));
+      await tester.pumpAndSettle();
+      expect(find.byType(ReportScreen), findsOneWidget);
+      expect(state.sessions, isEmpty);
+      expect(state.currentReport!.provisionalOverallScore, isNull);
+      await tester.binding.handlePopRoute();
+      await tester.pumpAndSettle();
+      expect(find.text('Leave without saving?'), findsOneWidget);
+      await tester.tap(find.text('Keep report'));
+      await tester.pumpAndSettle();
+      expect(find.byType(ReportScreen), findsOneWidget);
+      final save = find.byKey(const Key('save_progress'));
+      await tester.ensureVisible(save);
+      await tester.tap(save);
+      await tester.pumpAndSettle();
+      expect(state.sessions, hasLength(1));
+      final saved = state.sessions.single;
+      expect(saved.ownerUserId, 'test-user');
+      expect(saved.duration.inSeconds, greaterThanOrEqualTo(5));
+      await tester.ensureVisible(save);
+      await tester.tap(save);
+      await tester.pumpAndSettle();
+      expect(find.text('Your progress'), findsOneWidget);
+      await tester.tap(find.text('Rehearsals'));
+      await tester.pumpAndSettle();
+      await tester.ensureVisible(find.text(saved.title));
+      await tester.tap(find.text(saved.title));
+      await tester.pumpAndSettle();
+      expect(find.byType(TopicAttemptsScreen), findsOneWidget);
+      expect(
+        find.text('Ranking unavailable until valid scores are available.'),
+        findsOneWidget,
+      );
+      final group = TopicAttemptTracking.groupSessions(
+        state.topicHistory,
+        userId: state.activeUserId,
+      ).single;
+      expect(group.attemptNumberFor(saved.id), 1);
+      expect(group.bestAttempt, isNull);
+      await tester.ensureVisible(find.byKey(const Key('practice_topic_again')));
+      await tester.tap(find.byKey(const Key('practice_topic_again')));
+      await tester.pumpAndSettle();
+      final title = tester.widget<TextFormField>(
+        find.byKey(const Key('speech_title')),
+      );
+      expect(title.controller!.text, saved.title);
+      await tester.binding.handlePopRoute();
+      await tester.pumpAndSettle();
+      expect(find.byType(TopicAttemptsScreen), findsOneWidget);
+      expect(state.sessions, hasLength(1));
+      expect(tester.takeException(), isNull);
+    },
+  );
 
   testWidgets('11. Settings switches update state', (tester) async {
     await setPhoneSize(tester);

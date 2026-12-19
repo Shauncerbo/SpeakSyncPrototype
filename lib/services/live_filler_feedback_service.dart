@@ -275,7 +275,7 @@ class LiveFillerFeedbackService {
   }
 
   /// Stop alerts and discard a queued chunk. The single in-flight request has
-  /// a short timeout configured on its Groq service and is awaited before the
+  /// a short provider timeout and is awaited before the
   /// final full-recording request begins.
   Future<void> stop() async {
     _stopped = true;

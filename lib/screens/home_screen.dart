@@ -4,12 +4,18 @@ import '../core/app_theme.dart';
 import '../models/practice_session.dart';
 import '../state/app_state.dart';
 import '../widgets/common_widgets.dart';
+import '../widgets/saved_rehearsal_tile.dart';
 import 'practice_flow.dart';
 import 'progress_screens.dart';
 
 class HomeScreen extends StatelessWidget {
-  const HomeScreen({super.key, required this.onViewProgress});
+  const HomeScreen({
+    super.key,
+    required this.onViewProgress,
+    this.onViewRehearsals,
+  });
   final VoidCallback onViewProgress;
+  final VoidCallback? onViewRehearsals;
 
   @override
   Widget build(BuildContext context) {
@@ -17,93 +23,114 @@ class HomeScreen extends StatelessWidget {
     final sessions = [...state.sessions]
       ..sort((a, b) => b.dateTime.compareTo(a.dateTime));
     final latest = sessions.isEmpty ? null : sessions.first;
-    final previous = sessions.length > 1 ? sessions[1] : null;
-    final improvement =
-        latest?.validatedOverallScore != null &&
-            previous?.validatedOverallScore != null
-        ? latest!.validatedOverallScore! - previous!.validatedOverallScore!
-        : null;
-    final latestWeekSessions = latest == null
-        ? 0
-        : sessions
-              .where(
-                (session) =>
-                    latest.dateTime.difference(session.dateTime).inDays <= 6,
-              )
-              .length
-              .clamp(0, 3);
+    final now = DateTime.now();
+    final weekStart = now.subtract(const Duration(days: 7));
+    final latestWeekSessions = sessions
+        .where(
+          (session) =>
+              !session.dateTime.isBefore(weekStart) &&
+              !session.dateTime.isAfter(now),
+        )
+        .length
+        .clamp(0, 3);
+    final time = state.totalPracticeTime;
+    final viewRehearsals = onViewRehearsals ?? onViewProgress;
+
+    void openReport(PracticeSession session) => Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (_) => SessionDetailsScreen(session: session),
+      ),
+    );
+
     return SafeArea(
       child: CustomScrollView(
+        key: const PageStorageKey('home_scroll'),
         slivers: [
           SliverToBoxAdapter(
             child: PageFrame(
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Row(
-                    children: [
-                      const Expanded(child: SpeakSyncLogo(size: 42)),
-                      IconButton.filledTonal(
-                        tooltip: 'Notifications',
-                        onPressed: () =>
-                            ScaffoldMessenger.of(context).showSnackBar(
-                              const SnackBar(
-                                content: Text('You’re all caught up.'),
-                              ),
-                            ),
-                        icon: const Icon(Icons.notifications_none_rounded),
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: 30),
+                  const SpeakSyncLogo(size: 40),
+                  const SizedBox(height: 24),
                   Text(
                     'Hello, ${state.currentUserProfile?.firstName ?? 'Speaker'}!',
                     style: Theme.of(context).textTheme.headlineMedium?.copyWith(
-                      fontWeight: FontWeight.w900,
+                      fontWeight: FontWeight.w800,
                       color: navy,
-                      letterSpacing: -.7,
                     ),
                   ),
                   const SizedBox(height: 6),
                   const Text(
-                    'Ready to make your next delivery stronger?',
-                    style: TextStyle(color: Color(0xFF617085), fontSize: 16),
+                    'Make time for your next practice.',
+                    style: TextStyle(color: mutedText, fontSize: 15),
                   ),
-                  const SizedBox(height: 22),
+                  const SizedBox(height: 20),
+                  if (state.isDemoUser) ...[
+                    const InfoBanner(
+                      icon: Icons.science_outlined,
+                      title: 'Demo records',
+                      message:
+                          'Sample rehearsals are for demonstration only, not student performance evidence.',
+                    ),
+                    const SizedBox(height: 16),
+                  ],
                   Container(
                     width: double.infinity,
-                    padding: const EdgeInsets.all(22),
+                    padding: const EdgeInsets.all(20),
                     decoration: BoxDecoration(
+                      color: navy,
                       borderRadius: BorderRadius.circular(24),
-                      gradient: const LinearGradient(
-                        begin: Alignment.topLeft,
-                        end: Alignment.bottomRight,
-                        colors: [navy, Color(0xFF174A83)],
-                      ),
                     ),
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        const Icon(
-                          Icons.graphic_eq_rounded,
-                          color: Color(0xFF67E8F9),
-                          size: 34,
+                        const Row(
+                          children: [
+                            Icon(
+                              Icons.graphic_eq_rounded,
+                              color: cyanAccent,
+                              size: 24,
+                            ),
+                            SizedBox(width: 9),
+                            Expanded(
+                              child: Text(
+                                'YOUR REHEARSAL',
+                                style: TextStyle(
+                                  color: cyanAccent,
+                                  fontSize: 12,
+                                  fontWeight: FontWeight.w700,
+                                  letterSpacing: 1,
+                                ),
+                              ),
+                            ),
+                          ],
                         ),
-                        const SizedBox(height: 18),
+                        const SizedBox(height: 12),
                         const Text(
-                          'Your voice gets better\nwith every practice.',
+                          'Practice with purpose.',
                           style: TextStyle(
-                            color: Colors.white,
-                            fontSize: 24,
-                            height: 1.25,
-                            fontWeight: FontWeight.w900,
+                            color: surface,
+                            fontSize: 25,
+                            height: 1.2,
+                            fontWeight: FontWeight.w800,
+                          ),
+                        ),
+                        const SizedBox(height: 7),
+                        const Text(
+                          'Choose a speech, rehearse, and get feedback on your delivery.',
+                          style: TextStyle(
+                            color: Color(0xFFD3DFEB),
+                            height: 1.4,
+                            fontSize: 14,
                           ),
                         ),
                         const SizedBox(height: 18),
                         FilledButton.icon(
                           key: const Key('start_practice'),
                           style: FilledButton.styleFrom(
-                            backgroundColor: Colors.white,
+                            minimumSize: const Size(double.infinity, 52),
+                            backgroundColor: cyanAccent,
                             foregroundColor: navy,
                           ),
                           onPressed: () => Navigator.of(context).push(
@@ -111,97 +138,59 @@ class HomeScreen extends StatelessWidget {
                               builder: (_) => const PracticeSetupScreen(),
                             ),
                           ),
-                          icon: const Icon(Icons.play_arrow_rounded),
+                          icon: const Icon(Icons.mic_rounded),
                           label: const Text('Start Practice'),
                         ),
                       ],
                     ),
                   ),
-                  const SizedBox(height: 28),
-                  const SectionHeader('Your snapshot'),
-                  const SizedBox(height: 14),
+                  const SizedBox(height: 24),
+                  const SectionHeader('Your practice'),
+                  const SizedBox(height: 12),
                   ResponsiveCardGrid(
                     children: [
                       MetricCard(
-                        icon: Icons.workspace_premium_outlined,
-                        label: 'Latest score',
-                        value: 'Not scored',
-                        color: successGreen,
-                        onTap: latest == null
-                            ? onViewProgress
-                            : () => Navigator.of(context).push(
-                                MaterialPageRoute<void>(
-                                  builder: (_) =>
-                                      SessionDetailsScreen(session: latest),
-                                ),
-                              ),
-                      ),
-                      MetricCard(
-                        icon: Icons.replay_rounded,
-                        label: 'Total sessions',
+                        icon: Icons.history_rounded,
+                        label: 'Total rehearsals',
                         value: '${sessions.length}',
-                        onTap: onViewProgress,
+                        onTap: viewRehearsals,
                       ),
                       MetricCard(
                         icon: Icons.schedule_rounded,
                         label: 'Practice time',
-                        value: '${state.totalPracticeTime.inMinutes} min',
+                        value: time.inMinutes == 0
+                            ? '${time.inSeconds} sec'
+                            : '${time.inMinutes} min',
                         color: accentTeal,
-                        onTap: onViewProgress,
-                      ),
-                      MetricCard(
-                        icon: improvement == null
-                            ? Icons.insights_rounded
-                            : improvement >= 0
-                            ? Icons.trending_up_rounded
-                            : Icons.trending_down_rounded,
-                        label: 'Latest improvement',
-                        value: improvement == null
-                            ? 'Unavailable'
-                            : '${improvement >= 0 ? '+' : ''}$improvement pts',
-                        color: improvement != null && improvement < 0
-                            ? warningOrange
-                            : successGreen,
                         onTap: onViewProgress,
                       ),
                     ],
                   ),
-                  const SizedBox(height: 22),
+                  const SizedBox(height: 12),
                   _WeeklyGoalCard(
                     completed: latestWeekSessions,
                     onTap: () => _showWeeklyGoalInfo(context),
                   ),
-                  const SizedBox(height: 28),
+                  const SizedBox(height: 24),
                   SectionHeader(
-                    'Recent session',
+                    'Recent rehearsal',
                     trailing: TextButton(
-                      onPressed: onViewProgress,
-                      child: const Text('View Progress →'),
+                      onPressed: viewRehearsals,
+                      child: const Text('View all'),
                     ),
                   ),
-                  const SizedBox(height: 12),
+                  const SizedBox(height: 8),
                   if (latest != null)
-                    SessionCard(
+                    SavedRehearsalTile(
                       session: latest,
-                      onTap: () => Navigator.of(context).push(
-                        MaterialPageRoute<void>(
-                          builder: (_) => SessionDetailsScreen(session: latest),
-                        ),
-                      ),
+                      onTap: () => openReport(latest),
                     )
                   else
                     const InfoBanner(
                       icon: Icons.mic_none_rounded,
-                      title: 'No sessions yet',
-                      message: 'Start a practice session to see results here.',
+                      title: 'No rehearsals yet',
+                      message: 'Your latest saved report will appear here.',
                     ),
-                  const SizedBox(height: 18),
-                  InfoBanner(
-                    icon: Icons.lightbulb_outline_rounded,
-                    title: 'Coaching tip',
-                    message: _coachingTip(latest),
-                    color: warningOrange,
-                  ),
                 ],
               ),
             ),
@@ -212,24 +201,15 @@ class HomeScreen extends StatelessWidget {
   }
 }
 
-String _coachingTip(PracticeSession? session) {
-  if (session == null) {
-    return 'Complete a rehearsal to receive a personalized coaching tip.';
-  }
-  final tips = session.measuredCoachingTips;
-  return tips.isEmpty
-      ? 'No corrective coaching tip was generated from the available measurements.'
-      : tips.first;
-}
-
 void _showWeeklyGoalInfo(BuildContext context) {
   showDialog<void>(
     context: context,
     builder: (context) => AlertDialog(
+      scrollable: true,
       icon: const Icon(Icons.flag_outlined, color: accentTeal),
       title: const Text('Weekly practice goal'),
       content: const Text(
-        'Complete three rehearsals within a seven-day practice window. '
+        'Complete three rehearsals in the last seven days. '
         'Each saved rehearsal adds to your progress and helps you build a consistent speaking habit.',
       ),
       actions: [

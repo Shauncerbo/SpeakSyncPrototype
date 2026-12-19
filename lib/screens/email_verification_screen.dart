@@ -5,6 +5,7 @@ import '../core/app_theme.dart';
 import '../login.dart';
 import '../state/app_state.dart';
 import '../widgets/common_widgets.dart';
+import '../widgets/auth_layout.dart';
 
 class EmailVerificationScreen extends StatefulWidget {
   const EmailVerificationScreen({super.key, this.initialMessage});
@@ -114,6 +115,12 @@ class _EmailVerificationScreenState extends State<EmailVerificationScreen> {
         _message = error.message;
         _messageIsError = true;
       });
+    } catch (_) {
+      if (!mounted) return;
+      setState(() {
+        _message = 'Unable to sign out right now. Please try again.';
+        _messageIsError = true;
+      });
     } finally {
       if (mounted) setState(() => _busy = false);
     }
@@ -133,99 +140,101 @@ class _EmailVerificationScreenState extends State<EmailVerificationScreen> {
   Widget build(BuildContext context) {
     final user = AuthServiceScope.of(context).currentUser;
     final email = user?.email.trim();
-    return Scaffold(
-      body: Container(
-        decoration: const BoxDecoration(
-          gradient: LinearGradient(
-            begin: Alignment.topLeft,
-            end: Alignment.bottomRight,
-            colors: [Color(0xFF0F172A), Color(0xFF174A83)],
+    return AuthLayout(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          const AuthHeader(
+            title: 'Verify your email',
+            subtitle: 'One more step before you start your rehearsal.',
           ),
-        ),
-        child: SafeArea(
-          child: ScrollableCenter(
-            child: PageFrame(
-              maxWidth: 540,
-              padding: const EdgeInsets.all(24),
-              child: Card(
-                child: Padding(
-                  padding: const EdgeInsets.all(24),
-                  child: Column(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      const Icon(
-                        Icons.mark_email_unread_outlined,
-                        size: 58,
-                        color: primaryBlue,
-                      ),
-                      const SizedBox(height: 18),
-                      Text(
-                        'Verify your email',
-                        style: Theme.of(context).textTheme.headlineSmall
-                            ?.copyWith(fontWeight: FontWeight.w900),
-                      ),
-                      const SizedBox(height: 12),
-                      Text(
-                        email == null || email.isEmpty
-                            ? 'Open the verification link sent by Firebase.'
-                            : 'We sent a verification link to $email. Open it before accessing your rehearsal dashboard.',
-                        textAlign: TextAlign.center,
-                        style: const TextStyle(height: 1.45),
-                      ),
-                      if (_message != null) ...[
-                        const SizedBox(height: 16),
-                        Container(
-                          key: const Key('verification_message'),
-                          width: double.infinity,
-                          padding: const EdgeInsets.all(12),
-                          decoration: BoxDecoration(
-                            color: (_messageIsError ? errorRed : successGreen)
-                                .withValues(alpha: .12),
-                            borderRadius: BorderRadius.circular(12),
-                          ),
-                          child: Text(
-                            _message!,
-                            textAlign: TextAlign.center,
-                            style: TextStyle(
-                              color: _messageIsError ? errorRed : successGreen,
-                              fontWeight: FontWeight.w600,
-                            ),
-                          ),
-                        ),
-                      ],
-                      const SizedBox(height: 22),
-                      SizedBox(
-                        width: double.infinity,
-                        child: FilledButton.icon(
-                          key: const Key('check_email_verification'),
-                          onPressed: _busy ? null : _checkVerification,
-                          icon: const Icon(Icons.verified_outlined),
-                          label: const Text("I've Verified My Email"),
-                        ),
-                      ),
-                      const SizedBox(height: 8),
-                      TextButton.icon(
-                        key: const Key('resend_verification_email'),
-                        onPressed: _busy ? null : _resend,
-                        icon: const Icon(Icons.refresh_rounded),
-                        label: const Text('Resend Email'),
-                      ),
-                      TextButton(
-                        key: const Key('verification_sign_out'),
-                        onPressed: _busy ? null : _useAnotherAccount,
-                        child: const Text('Use another account'),
-                      ),
-                      if (_busy) ...[
-                        const SizedBox(height: 10),
-                        const CircularProgressIndicator(),
-                      ],
-                    ],
+          const SizedBox(height: 20),
+          AuthFormSurface(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Align(
+                  alignment: Alignment.centerLeft,
+                  child: Container(
+                    padding: const EdgeInsets.all(12),
+                    decoration: BoxDecoration(
+                      color: primaryBlue.withValues(alpha: .08),
+                      borderRadius: BorderRadius.circular(16),
+                    ),
+                    child: const Icon(
+                      Icons.mark_email_unread_outlined,
+                      size: 30,
+                      color: primaryBlue,
+                    ),
                   ),
                 ),
-              ),
+                const SizedBox(height: 14),
+                const Text(
+                  'Check your inbox',
+                  style: TextStyle(
+                    fontSize: 18,
+                    fontWeight: FontWeight.w800,
+                    color: navy,
+                  ),
+                ),
+                const SizedBox(height: 8),
+                Text(
+                  email == null || email.isEmpty
+                      ? 'Open your Firebase email verification link.'
+                      : 'Open the verification link for $email.',
+                  style: const TextStyle(height: 1.45),
+                ),
+                const SizedBox(height: 6),
+                const Text(
+                  'If you cannot find the email, check your spam folder or resend it below.',
+                  style: TextStyle(color: mutedText, height: 1.4),
+                ),
+                const SizedBox(height: 20),
+                FilledButton.icon(
+                  key: const Key('check_email_verification'),
+                  onPressed: _busy ? null : _checkVerification,
+                  icon: _busy && !MediaQuery.disableAnimationsOf(context)
+                      ? const SizedBox.square(
+                          dimension: 18,
+                          child: CircularProgressIndicator(strokeWidth: 2),
+                        )
+                      : const Icon(Icons.verified_outlined),
+                  label: const Text("I've Verified My Email"),
+                ),
+                const SizedBox(height: 8),
+                TextButton.icon(
+                  key: const Key('resend_verification_email'),
+                  onPressed: _busy ? null : _resend,
+                  icon: const Icon(Icons.refresh_rounded),
+                  label: const Text('Resend Email'),
+                ),
+                if (_message != null) ...[
+                  const SizedBox(height: 8),
+                  Semantics(
+                    liveRegion: true,
+                    child: InfoBanner(
+                      key: const Key('verification_message'),
+                      icon: _messageIsError
+                          ? Icons.info_outline
+                          : Icons.check_circle_outline,
+                      title: _messageIsError
+                          ? 'Verification notice'
+                          : 'Email sent',
+                      message: _message!,
+                      color: _messageIsError ? errorRed : successGreen,
+                    ),
+                  ),
+                ],
+              ],
             ),
           ),
-        ),
+          const SizedBox(height: 12),
+          TextButton(
+            key: const Key('verification_sign_out'),
+            onPressed: _busy ? null : _useAnotherAccount,
+            child: const Text('Use another account'),
+          ),
+        ],
       ),
     );
   }

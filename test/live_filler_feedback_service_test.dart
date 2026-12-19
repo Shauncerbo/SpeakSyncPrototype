@@ -7,6 +7,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:speaksync_prototype/services/filler_analysis.dart';
+import 'package:speaksync_prototype/services/deepinfra_transcription_service.dart';
 import 'package:speaksync_prototype/services/groq_transcription_service.dart';
 import 'package:speaksync_prototype/services/live_filler_feedback_service.dart';
 import 'package:speaksync_prototype/services/speaking_pace.dart';
@@ -73,6 +74,38 @@ void main() {
   Uint8List audio([int value = 1]) => Uint8List.fromList([value, 0, value, 0]);
   Uint8List overlappedAudio() => Uint8List((10 * 32000) + (750 * 32));
   String words(int count) => List.filled(count, 'word').join(' ');
+
+  test('one DeepInfra chunk feeds both filler and pace', () async {
+    var requests = 0;
+    final transcriber = DeepInfraTranscriptionService(
+      apiKey: 'test-placeholder',
+      maxRetries: 0,
+      client: MockClient((request) async {
+        requests++;
+        expect(request.url, DeepInfraTranscriptionService.endpoint);
+        return http.Response(
+          '{"text":"Good morning kuan mahalaga ang practice"}',
+          200,
+        );
+      }),
+    );
+    final feedback = LiveFillerFeedbackService(
+      transcriber: transcriber,
+      onFiller: alerts.add,
+      onPace: paceUpdates.add,
+      temporaryDirectory: () async => directory,
+    );
+    try {
+      feedback.accept(audio());
+      await _until(() => alerts.isNotEmpty && paceUpdates.isNotEmpty);
+      expect(requests, 1);
+      expect(alerts, ['kuan']);
+      expect(paceUpdates.single.wordsPerMinute, 36);
+    } finally {
+      await feedback.stop();
+      transcriber.dispose();
+    }
+  });
 
   test(
     'one Turbo HTTP transcript feeds mixed-language filler and pace',

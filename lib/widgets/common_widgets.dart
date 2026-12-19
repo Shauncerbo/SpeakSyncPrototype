@@ -1,5 +1,3 @@
-import 'dart:math' as math;
-
 import 'package:flutter/material.dart';
 
 import '../core/app_theme.dart';
@@ -34,13 +32,13 @@ class SpeakSyncLogo extends StatelessWidget {
               gradient: const LinearGradient(
                 begin: Alignment.topLeft,
                 end: Alignment.bottomRight,
-                colors: [primaryBlue, accentTeal],
+                colors: [primaryBlue, brandTeal],
               ),
               boxShadow: [
                 BoxShadow(
-                  color: primaryBlue.withValues(alpha: .22),
-                  blurRadius: 18,
-                  offset: const Offset(0, 8),
+                  color: primaryBlue.withValues(alpha: .12),
+                  blurRadius: 10,
+                  offset: const Offset(0, 4),
                 ),
               ],
             ),
@@ -108,6 +106,37 @@ class ScrollableCenter extends StatelessWidget {
         constraints: BoxConstraints(minHeight: constraints.maxHeight),
         child: Center(child: child),
       ),
+    ),
+  );
+}
+
+/// Indeterminate loading is announced without continuously animating when
+/// the system's reduced-motion preference is enabled.
+class AppLoadingIndicator extends StatelessWidget {
+  const AppLoadingIndicator({super.key, required this.label});
+
+  final String label;
+
+  @override
+  Widget build(BuildContext context) => Semantics(
+    liveRegion: true,
+    child: Column(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        if (MediaQuery.disableAnimationsOf(context))
+          const Icon(Icons.hourglass_top_rounded, color: primaryBlue, size: 30)
+        else
+          const SizedBox.square(
+            dimension: 30,
+            child: CircularProgressIndicator(strokeWidth: 3),
+          ),
+        const SizedBox(height: 12),
+        Text(
+          label,
+          textAlign: TextAlign.center,
+          style: const TextStyle(color: mutedText),
+        ),
+      ],
     ),
   );
 }
@@ -309,7 +338,7 @@ class InfoBanner extends StatelessWidget {
                 Text(
                   title,
                   style: TextStyle(
-                    color: color,
+                    color: statusTextColor(color),
                     fontWeight: FontWeight.w800,
                     fontSize: 15,
                   ),
@@ -475,7 +504,10 @@ class _ScriptDifferenceGroup extends StatelessWidget {
                 ),
                 Text(
                   '${portions.length}',
-                  style: TextStyle(color: color, fontWeight: FontWeight.w900),
+                  style: TextStyle(
+                    color: statusTextColor(color),
+                    fontWeight: FontWeight.w900,
+                  ),
                 ),
               ],
             ),
@@ -542,15 +574,17 @@ class StatusCard extends StatelessWidget {
   final bool isSuccessful;
   @override
   Widget build(BuildContext context) {
-    final color = isPending
-        ? const Color(0xFF94A3B8)
+    final color = isChecking
+        ? primaryBlue
+        : isPending
+        ? mutedText
         : isSuccessful
         ? successGreen
         : errorRed;
     final indicator = Row(
       mainAxisSize: MainAxisSize.min,
       children: [
-        if (isChecking)
+        if (isChecking && !MediaQuery.disableAnimationsOf(context))
           const SizedBox(
             width: 20,
             height: 20,
@@ -558,7 +592,9 @@ class StatusCard extends StatelessWidget {
           )
         else
           Icon(
-            isPending
+            isChecking
+                ? Icons.hourglass_top_rounded
+                : isPending
                 ? Icons.more_horiz_rounded
                 : isSuccessful
                 ? Icons.check_circle_rounded
@@ -570,7 +606,10 @@ class StatusCard extends StatelessWidget {
         Flexible(
           child: Text(
             status,
-            style: TextStyle(color: color, fontWeight: FontWeight.w700),
+            style: TextStyle(
+              color: statusTextColor(color),
+              fontWeight: FontWeight.w700,
+            ),
           ),
         ),
       ],
@@ -691,83 +730,6 @@ class ScoreRing extends StatelessWidget {
   }
 }
 
-class SessionCard extends StatelessWidget {
-  const SessionCard({super.key, required this.session, required this.onTap});
-
-  final PracticeSession session;
-  final VoidCallback onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    final date = formatDate(session.dateTime);
-    return Card(
-      child: InkWell(
-        onTap: onTap,
-        borderRadius: BorderRadius.circular(20),
-        child: Padding(
-          padding: const EdgeInsets.all(16),
-          child: Row(
-            children: [
-              Container(
-                width: 52,
-                height: 52,
-                alignment: Alignment.center,
-                decoration: BoxDecoration(
-                  color: primaryBlue.withValues(alpha: .1),
-                  borderRadius: BorderRadius.circular(16),
-                ),
-                child: Text(
-                  '—',
-                  style: const TextStyle(
-                    color: primaryBlue,
-                    fontWeight: FontWeight.w900,
-                    fontSize: 18,
-                  ),
-                ),
-              ),
-              const SizedBox(width: 14),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      session.title,
-                      maxLines: 2,
-                      overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(
-                        fontWeight: FontWeight.w800,
-                        color: navy,
-                      ),
-                    ),
-                    const SizedBox(height: 5),
-                    Text(
-                      '$date • ${formatDuration(session.duration)}',
-                      style: const TextStyle(
-                        fontSize: 13,
-                        color: Color(0xFF617085),
-                      ),
-                    ),
-                    const SizedBox(height: 3),
-                    Text(
-                      '${session.speechType}${session.isDemoSession ? ' · Demo example' : ''} · Not scored',
-                      style: const TextStyle(
-                        fontSize: 12,
-                        color: accentTeal,
-                        fontWeight: FontWeight.w700,
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-              const Icon(Icons.chevron_right_rounded, color: Color(0xFF8B98A9)),
-            ],
-          ),
-        ),
-      ),
-    );
-  }
-}
-
 String formatDuration(Duration duration) {
   final minutes = duration.inMinutes;
   final seconds = duration.inSeconds.remainder(60).toString().padLeft(2, '0');
@@ -790,215 +752,4 @@ String formatDate(DateTime date) {
     'December',
   ];
   return '${months[date.month - 1]} ${date.day}, ${date.year}';
-}
-
-class ProgressChart extends StatelessWidget {
-  const ProgressChart({super.key, required this.sessions});
-  final List<PracticeSession> sessions;
-
-  @override
-  Widget build(BuildContext context) {
-    final scoredSessions = sessions
-        .where((session) => session.validatedOverallScore != null)
-        .toList();
-    if (scoredSessions.isEmpty) {
-      return const SizedBox(
-        height: 160,
-        child: Center(
-          child: Text(
-            'Overall score trends are not available in this version.',
-            textAlign: TextAlign.center,
-          ),
-        ),
-      );
-    }
-    return Semantics(
-      label: 'Progress chart showing recent performance scores',
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          const Padding(
-            padding: EdgeInsets.only(left: 34),
-            child: Text(
-              'Overall score',
-              style: TextStyle(
-                color: navy,
-                fontSize: 12,
-                fontWeight: FontWeight.w800,
-              ),
-            ),
-          ),
-          SizedBox(
-            height: 210,
-            width: double.infinity,
-            child: CustomPaint(painter: _ProgressChartPainter(scoredSessions)),
-          ),
-          const Padding(
-            padding: EdgeInsets.only(left: 34, top: 4, bottom: 4),
-            child: Text(
-              'Based on your saved rehearsal scores.',
-              style: TextStyle(color: Color(0xFF617085), fontSize: 11),
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-class _ProgressChartPainter extends CustomPainter {
-  _ProgressChartPainter(this.sessions);
-  final List<PracticeSession> sessions;
-
-  @override
-  void paint(Canvas canvas, Size size) {
-    const plotLeft = 35.0;
-    const plotRight = 10.0;
-    const plotTop = 20.0;
-    const plotBottom = 35.0;
-    final plotHeight = size.height - plotTop - plotBottom;
-    final plotWidth = size.width - plotLeft - plotRight;
-    final gridPaint = Paint()
-      ..color = const Color(0xFFE4EAF2)
-      ..strokeWidth = 1;
-    const scoreScale = [100, 80, 60, 40];
-    for (var i = 0; i < scoreScale.length; i++) {
-      final y = plotTop + plotHeight * i / (scoreScale.length - 1);
-      canvas.drawLine(
-        Offset(plotLeft, y),
-        Offset(size.width - plotRight, y),
-        gridPaint,
-      );
-      _paintText(
-        canvas,
-        '${scoreScale[i]}',
-        Offset(plotLeft - 7, y),
-        const TextStyle(color: Color(0xFF7A8798), fontSize: 10),
-        alignRight: true,
-        centerVertically: true,
-      );
-    }
-
-    final values = [...sessions]
-      ..sort((a, b) => a.dateTime.compareTo(b.dateTime));
-    if (values.length > 6) values.removeRange(0, values.length - 6);
-    if (values.isEmpty) return;
-    final path = Path();
-    final pointPaint = Paint()..color = accentTeal;
-    final linePaint = Paint()
-      ..color = primaryBlue
-      ..strokeWidth = 3
-      ..style = PaintingStyle.stroke
-      ..strokeCap = StrokeCap.round
-      ..strokeJoin = StrokeJoin.round;
-    final fillPaint = Paint()
-      ..shader = LinearGradient(
-        begin: Alignment.topCenter,
-        end: Alignment.bottomCenter,
-        colors: [
-          primaryBlue.withValues(alpha: .2),
-          primaryBlue.withValues(alpha: 0),
-        ],
-      ).createShader(Offset.zero & size);
-
-    final points = <Offset>[];
-    for (var i = 0; i < values.length; i++) {
-      final x = values.length == 1
-          ? plotLeft + plotWidth / 2
-          : plotLeft + plotWidth * i / (values.length - 1);
-      final normalized =
-          (values[i].validatedOverallScore!.clamp(40, 100) - 40) / 60;
-      final y = plotTop + plotHeight - normalized * plotHeight;
-      points.add(Offset(x, y));
-    }
-    path.moveTo(points.first.dx, points.first.dy);
-    for (final point in points.skip(1)) {
-      path.lineTo(point.dx, point.dy);
-    }
-    final fillPath = Path.from(path)
-      ..lineTo(points.last.dx, plotTop + plotHeight)
-      ..lineTo(points.first.dx, plotTop + plotHeight)
-      ..close();
-    canvas.drawPath(fillPath, fillPaint);
-    canvas.drawPath(path, linePaint);
-    for (var index = 0; index < points.length; index++) {
-      final point = points[index];
-      canvas.drawCircle(point, 6, Paint()..color = Colors.white);
-      canvas.drawCircle(point, 4, pointPaint);
-      _paintText(
-        canvas,
-        '${values[index].validatedOverallScore}',
-        Offset(point.dx, point.dy - 10),
-        const TextStyle(
-          color: primaryBlue,
-          fontSize: 10,
-          fontWeight: FontWeight.w800,
-        ),
-        centerHorizontally: true,
-        alignBottom: true,
-      );
-      const months = [
-        'Jan',
-        'Feb',
-        'Mar',
-        'Apr',
-        'May',
-        'Jun',
-        'Jul',
-        'Aug',
-        'Sep',
-        'Oct',
-        'Nov',
-        'Dec',
-      ];
-      final date = values[index].dateTime;
-      _paintText(
-        canvas,
-        '${months[date.month - 1]} ${date.day}',
-        Offset(point.dx, size.height - 18),
-        const TextStyle(color: Color(0xFF617085), fontSize: 9),
-        centerHorizontally: true,
-        centerVertically: true,
-      );
-    }
-  }
-
-  void _paintText(
-    Canvas canvas,
-    String text,
-    Offset anchor,
-    TextStyle style, {
-    bool alignRight = false,
-    bool centerHorizontally = false,
-    bool centerVertically = false,
-    bool alignBottom = false,
-  }) {
-    final painter = TextPainter(
-      text: TextSpan(text: text, style: style),
-      textDirection: TextDirection.ltr,
-    )..layout();
-    var dx = anchor.dx;
-    var dy = anchor.dy;
-    if (alignRight) dx -= painter.width;
-    if (centerHorizontally) dx -= painter.width / 2;
-    if (centerVertically) dy -= painter.height / 2;
-    if (alignBottom) dy -= painter.height;
-    painter.paint(canvas, Offset(dx, dy));
-  }
-
-  @override
-  bool shouldRepaint(_ProgressChartPainter oldDelegate) =>
-      !const ListEquality().equals(oldDelegate.sessions, sessions);
-}
-
-class ListEquality {
-  const ListEquality();
-  bool equals(List<Object> a, List<Object> b) {
-    if (identical(a, b)) return true;
-    if (a.length != b.length) return false;
-    for (var i = 0; i < math.min(a.length, b.length); i++) {
-      if (a[i] != b[i]) return false;
-    }
-    return true;
-  }
 }

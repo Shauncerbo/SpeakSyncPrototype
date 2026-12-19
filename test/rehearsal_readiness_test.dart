@@ -887,6 +887,13 @@ void main() {
       expect(recorder.pauses, 1);
       expect(find.text('Pace: Slow'), findsNothing);
       expect(find.text('Filler detected: kuan'), findsNothing);
+      expect(
+        find.descendant(
+          of: find.byKey(const Key('live_pace_metric')),
+          matching: find.text('Mic off'),
+        ),
+        findsOneWidget,
+      );
       await tester.tap(find.byKey(const Key('toggle_microphone')));
       await tester.pump();
       expect(recorder.resumes, 1);

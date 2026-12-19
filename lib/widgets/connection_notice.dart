@@ -80,7 +80,7 @@ class _ConnectionNoticeState extends State<ConnectionNotice> {
       _online = online;
       _message = online
           ? previous == null
-                ? "You're online."
+                ? null
                 : "You're back online."
           : "You're offline. Check your internet connection.";
     });

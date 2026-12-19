@@ -55,9 +55,9 @@ flutter pub get
 
 Do not run `flutter pub upgrade` unless the team has agreed to update dependencies, because it can introduce incompatible package versions.
 
-## 4. Create the local Groq configuration
+## 4. Create the local transcription configuration
 
-SpeakSync reads its Groq key from a local `.env.json` file through Flutter's `--dart-define-from-file` option. The real key must not be placed in Dart code or committed to Git.
+SpeakSync defaults to DeepInfra and reads its key from a local `.env.json` file through Flutter's `--dart-define-from-file` option. Never commit the real key or put it in Dart code.
 
 Create the local file from the included template:
 
@@ -69,21 +69,20 @@ Open `.env.json` and use this valid JSON structure:
 
 ```json
 {
-  "GROQ_API_KEY": "paste-your-development-key-here",
-  "GROQ_FINAL_TRANSCRIPTION_MODEL": "whisper-large-v3",
-  "GROQ_TRANSCRIPTION_CONTEXT_ENABLED": true
+  "TRANSCRIPTION_PROVIDER": "deepinfra",
+  "DEEPINFRA_API_KEY": "paste-your-development-key-here"
 }
 ```
 
 Important:
 
-- Ask the project owner for a development key through a private channel, or create an authorized Groq development key.
+- Obtain an authorized DeepInfra development key through a private channel.
 - Do not add comments, trailing commas, or Markdown formatting to the JSON file.
 - Do not commit or send `.env.json` in chat. It is already excluded by `.gitignore`.
-- `whisper-large-v3` is the current final-transcription model. Live feedback continues to use Turbo as configured by the app.
-- Set the context value to the JSON boolean `true` or `false`, not the text `"true"`.
+- Live and final requests use `openai/whisper-large-v3` with automatic language detection and no context prompt.
+- To explicitly use the existing Groq backup instead, set `TRANSCRIPTION_PROVIDER` to `groq` and supply `GROQ_API_KEY`. No automatic provider switching occurs.
 
-Without a valid key, the UI can open, but Groq-dependent transcription and rehearsal analysis will report that Groq is not configured or unavailable.
+Without a valid key, speech transcription and transcript-based analysis are unavailable; visual analysis can still run.
 
 > Security limitation: `--dart-define` embeds the value in the compiled app. This is acceptable only for controlled prototype testing; it is not secure API-key storage for a public APK. Use a restricted development key, do not publicly distribute a keyed APK, and rotate the key if it is exposed.
 
@@ -128,7 +127,7 @@ On the first launch:
 
 - Allow camera access.
 - Allow microphone access.
-- Keep Wi-Fi or mobile data enabled for Groq transcription.
+- Keep Wi-Fi or mobile data enabled for cloud transcription.
 - Use a well-lit area and keep the face, shoulders, and upper body visible for visual analysis.
 
 Press `r` in the running terminal for hot reload, `R` for hot restart, or `q` to stop the app.
@@ -147,7 +146,7 @@ The APK is generated at:
 build\app\outputs\flutter-apk\app-debug.apk
 ```
 
-The debug APK contains the supplied development key. Share it only with approved testers and do not upload it publicly.
+The debug APK contains the supplied development key. Use it only for controlled developer testing; secure server-side credential handling is required before distribution to students.
 
 ## 8. Run project checks
 
@@ -163,10 +162,10 @@ Formatting can modify source files. Review `git status` afterward before committ
 
 ## Common problems
 
-### `Groq not configured` or `Transcript unavailable`
+### Transcription not configured or transcript unavailable
 
 - Confirm `.env.json` exists in the same directory as `pubspec.yaml`.
-- Confirm its property is exactly `GROQ_API_KEY`.
+- Confirm `TRANSCRIPTION_PROVIDER` is `deepinfra` and `DEEPINFRA_API_KEY` contains an authorized key (or select `groq` and configure `GROQ_API_KEY` explicitly).
 - Validate that the file contains proper JSON and a current authorized key.
 - Stop and rerun the app with `--dart-define-from-file=.env.json`; hot reload cannot add a missing compile-time define.
 - Confirm the phone has working internet access.

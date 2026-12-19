@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../auth_service.dart';
 import '../core/app_theme.dart';
+import '../core/app_config.dart';
 import '../models/app_preferences.dart';
 import '../services/build_information.dart';
 import '../state/app_state.dart';
@@ -48,12 +49,12 @@ class SettingsScreen extends StatelessWidget {
             Expanded(child: Text('Privacy Details')),
           ],
         ),
-        content: const Column(
+        content: Column(
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             _DialogPoint(
-              'Recorded speech audio is sent to the Groq Cloud API for OpenAI Whisper transcription. Optional live feedback also sends short audio chunks.',
+              'Recorded speech audio is sent to ${AppConfig.transcriptionProviderName} for OpenAI Whisper transcription. Optional live feedback also sends short audio chunks.',
             ),
             _DialogPoint(
               'MediaPipe Pose and Face analyze camera frames locally on your device. The normal rehearsal flow does not save or upload video. Head direction does not measure eye contact or concentration.',
@@ -65,7 +66,7 @@ class SettingsScreen extends StatelessWidget {
               'The app attempts to delete temporary audio after processing, restart, or cancellation. Crashes or cleanup errors can leave files behind.',
             ),
             _DialogPoint(
-              'Groq handles uploaded audio under its own policies. Immediate deletion by Groq has not been verified by this app.',
+              '${AppConfig.transcriptionProviderName} handles uploaded audio under its own policies. The app cannot verify provider-side deletion.',
             ),
           ],
         ),
@@ -85,6 +86,7 @@ class SettingsScreen extends StatelessWidget {
       context: context,
       builder: (context) => AlertDialog(
         icon: const Icon(Icons.storage_outlined, color: primaryBlue),
+        scrollable: true,
         title: const Text('Saved rehearsal data'),
         content: Text(
           '${state.sessions.length} rehearsal sessions are currently available, '
@@ -106,6 +108,7 @@ class SettingsScreen extends StatelessWidget {
       context: context,
       builder: (context) => AlertDialog(
         title: const Text('Clear prototype data?'),
+        scrollable: true,
         content: const Text(
           'This will permanently remove all prototype rehearsal sessions, '
           'reports, and filler-word logs from this device.',
@@ -164,6 +167,7 @@ class SettingsScreen extends StatelessWidget {
       context: context,
       builder: (context) => AlertDialog(
         title: const Text('Log out?'),
+        scrollable: true,
         content: const Text('Are you sure you want to log out of SpeakSync?'),
         actions: [
           TextButton(
@@ -202,14 +206,13 @@ class SettingsScreen extends StatelessWidget {
       context: pageContext,
       builder: (dialogContext) => AlertDialog(
         title: const Text('Help and Instructions'),
-        content: const SingleChildScrollView(
-          child: Text(
-            '1. Start a practice from Home.\n\n'
-            '2. Choose your speech and monitoring settings.\n\n'
-            '3. Check the camera preview and ambient noise, press I’m Ready, and wait for the countdown. Optional live speech feedback requires internet.\n\n'
-            '4. End the session to review and save your report.',
-            style: TextStyle(height: 1.45),
-          ),
+        scrollable: true,
+        content: const Text(
+          '1. Start a practice from Home.\n\n'
+          '2. Choose your speech and monitoring settings.\n\n'
+          '3. Complete Device Check, then check camera framing and ambient noise. Press I’m Ready and wait for the countdown. Speech transcription requires internet.\n\n'
+          '4. End the session to review and save your report.',
+          style: TextStyle(height: 1.45),
         ),
         actions: [
           TextButton.icon(
@@ -276,7 +279,7 @@ class SettingsScreen extends StatelessWidget {
                     _PreferenceSwitch(
                       key: const Key('settings_camera_attention'),
                       icon: Icons.visibility_outlined,
-                      title: 'Camera-facing attention',
+                      title: 'Camera-facing orientation',
                       subtitle:
                           'Estimate head direction locally (Android), not eye contact',
                       value: preferences.cameraAttentionMonitoring,
@@ -316,60 +319,18 @@ class SettingsScreen extends StatelessWidget {
               const SectionHeader('Feedback'),
               const SizedBox(height: 12),
               Card(
-                child: Padding(
-                  padding: const EdgeInsets.fromLTRB(8, 4, 8, 12),
-                  child: Column(
-                    children: [
-                      _PreferenceSwitch(
-                        key: const Key('settings_live_feedback'),
-                        icon: Icons.tips_and_updates_outlined,
-                        title: 'Real-time coaching alerts',
-                        subtitle:
-                            'Show silent feedback over the camera preview',
-                        value: preferences.liveFeedback,
-                        onChanged: (value) => _update(
-                          context,
-                          preferences.copyWith(liveFeedback: value),
-                        ),
-                      ),
-                      const Divider(height: 1, indent: 8, endIndent: 8),
-                      Padding(
-                        padding: const EdgeInsets.fromLTRB(8, 12, 8, 0),
-                        child: DropdownButtonFormField<String>(
-                          isExpanded: true,
-                          initialValue: preferences.alertFrequency,
-                          decoration: const InputDecoration(
-                            labelText: 'Alert frequency',
-                            helperText:
-                                'How often coaching reminders may appear',
-                            helperMaxLines: 3,
-                            prefixIcon: Icon(
-                              Icons.notifications_active_outlined,
-                            ),
-                          ),
-                          items: const ['Low', 'Balanced', 'Frequent']
-                              .map(
-                                (value) => DropdownMenuItem(
-                                  value: value,
-                                  child: Text(value),
-                                ),
-                              )
-                              .toList(),
-                          onChanged: preferences.liveFeedback
-                              ? (value) {
-                                  if (value != null) {
-                                    _update(
-                                      context,
-                                      preferences.copyWith(
-                                        alertFrequency: value,
-                                      ),
-                                    );
-                                  }
-                                }
-                              : null,
-                        ),
-                      ),
-                    ],
+                // alertFrequency is still retained in Hive for compatibility.
+                // No monitoring controller consumes it, so don't advertise an
+                // adjustment that would have no effect on the actual alerts.
+                child: _PreferenceSwitch(
+                  key: const Key('settings_live_feedback'),
+                  icon: Icons.tips_and_updates_outlined,
+                  title: 'Live coaching alerts',
+                  subtitle: 'Show silent feedback over the camera preview',
+                  value: preferences.liveFeedback,
+                  onChanged: (value) => _update(
+                    context,
+                    preferences.copyWith(liveFeedback: value),
                   ),
                 ),
               ),
@@ -619,11 +580,11 @@ class AboutScreen extends StatelessWidget {
                   ),
                 ),
                 const SizedBox(height: 16),
-                const InfoBanner(
+                InfoBanner(
                   icon: Icons.science_outlined,
                   title: 'Current analysis',
                   message:
-                      'Speech transcription uses Groq Cloud and OpenAI Whisper. MediaPipe analyzes posture and head direction locally, not eye contact. Provisional scores and same-topic rankings are available when required measurements are valid; they are not academically validated.',
+                      'Speech transcription uses ${AppConfig.transcriptionProviderName} and OpenAI Whisper. MediaPipe analyzes posture and head direction locally, not eye contact. Provisional scores and same-topic rankings are available when required measurements are valid; they are not academically validated.',
                   color: warningOrange,
                 ),
               ],

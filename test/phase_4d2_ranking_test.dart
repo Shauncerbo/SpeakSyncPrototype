@@ -6,6 +6,7 @@ import 'package:speaksync_prototype/models/practice_session.dart';
 import 'package:speaksync_prototype/models/user_model.dart';
 import 'package:speaksync_prototype/models/rehearsal_session.dart';
 import 'package:speaksync_prototype/screens/progress_screens.dart';
+import 'package:speaksync_prototype/screens/rehearsals_screen.dart';
 import 'package:speaksync_prototype/services/topic_attempt_tracking.dart';
 import 'package:speaksync_prototype/state/app_state.dart';
 import 'package:speaksync_prototype/storage/hive_repository.dart';
@@ -412,10 +413,18 @@ void main() {
       await tester.pumpWidget(
         AppStateScope(
           notifier: state,
-          child: MaterialApp(home: TopicAttemptsScreen(group: g)),
+          child: const MaterialApp(home: Scaffold(body: RehearsalsScreen())),
         ),
       );
       await tester.pump();
+      final topicTile = find.byKey(ValueKey(g.key));
+      await tester.scrollUntilVisible(topicTile, 100);
+      await tester.ensureVisible(topicTile);
+      await tester.pumpAndSettle();
+      expect(find.textContaining('Best Attempt 3 · 95.00'), findsOneWidget);
+      await tester.tap(find.byKey(ValueKey(g.key)));
+      await tester.pumpAndSettle();
+      expect(find.byType(TopicAttemptsScreen), findsOneWidget);
       expect(find.text('Best Attempt: Attempt 3'), findsOneWidget);
       expect(find.text('95.00'), findsWidgets);
       await tester.ensureVisible(find.byKey(const Key('ranked_attempt_a3')));
@@ -484,13 +493,15 @@ void main() {
       final bHistory = group(state.topicHistory, uid: 'uid-b');
       expect(bHistory.attempts, hasLength(2));
       expect(bHistory.rankedAttempts, hasLength(1));
-      await tester.pumpWidget(
-        AppStateScope(
-          notifier: state,
-          child: MaterialApp(home: TopicAttemptsScreen(group: bHistory)),
-        ),
-      );
-      await tester.pump();
+      await tester.pageBack();
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('All Attempts'));
+      await tester.pumpAndSettle();
+      expect(find.text('Incomplete · Report unavailable'), findsOneWidget);
+      await tester.tap(find.text('By Topic'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(ValueKey(bHistory.key)));
+      await tester.pumpAndSettle();
       expect(find.text('INCOMPLETE'), findsOneWidget);
       await tester.ensureVisible(find.byKey(const Key('topic_attempt_2')));
       await tester.tap(find.byKey(const Key('topic_attempt_2')));

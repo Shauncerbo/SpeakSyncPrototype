@@ -1,12 +1,10 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:speaksync_prototype/data/dummy_data.dart';
 import 'package:speaksync_prototype/models/practice_session.dart';
 import 'package:speaksync_prototype/screens/home_screen.dart';
 import 'package:speaksync_prototype/screens/practice_flow.dart';
 import 'package:speaksync_prototype/screens/progress_screens.dart';
 import 'package:speaksync_prototype/state/app_state.dart';
-import 'package:speaksync_prototype/widgets/common_widgets.dart';
 
 PracticeSession _legacyScoresWithMeasuredData({
   int? validPoseSeconds = 50,
@@ -167,8 +165,8 @@ void main() {
     expect(find.text('82/100'), findsNothing);
     expect(find.text('+6 pts'), findsNothing);
     await render(tester, const ProgressScreen(), state);
-    expect(find.text('Not scored'), findsOneWidget);
-    expect(find.text('Topics & attempts'), findsOneWidget);
+    expect(find.text('Ranking unavailable'), findsOneWidget);
+    expect(find.text('Topic progress'), findsOneWidget);
     expect(find.text('BEST REHEARSAL'), findsNothing);
     expect(find.textContaining('Best Attempt'), findsNothing);
     expect(find.text('#1'), findsNothing);
@@ -211,16 +209,9 @@ void main() {
   testWidgets('Score chart does not plot legacy prototype values', (
     tester,
   ) async {
-    await render(
-      tester,
-      ProgressChart(sessions: initialSessions()),
-      AppState(),
-    );
-    expect(
-      find.text('Overall score trends are not available in this version.'),
-      findsOneWidget,
-    );
-    expect(find.text('Overall score'), findsNothing);
+    await render(tester, const ProgressScreen(), AppState());
+    expect(find.textContaining('No eligible scores yet.'), findsOneWidget);
+    expect(find.byType(LinearProgressIndicator), findsNothing);
   });
 
   testWidgets('Genuine head-facing percentage appears in report and history', (

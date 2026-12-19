@@ -17,7 +17,7 @@ class SpeakSyncApp extends StatelessWidget {
     super.key,
     required this.appState,
     required this.authService,
-    this.splashDuration = const Duration(seconds: 2),
+    this.splashDuration = const Duration(seconds: 3),
     this.analysisDuration = const Duration(seconds: 2),
     this.deviceCheckDuration = const Duration(seconds: 1),
     this.internetConnectivity = const InternetConnectivityService(),
@@ -57,9 +57,12 @@ class SpeakSyncApp extends StatelessWidget {
             title: 'SpeakSync',
             debugShowCheckedModeBanner: false,
             theme: buildAppTheme(),
-            builder: (context, child) => ConnectionNotice(
-              connectivity: internetConnectivity,
-              child: child ?? const SizedBox.shrink(),
+            builder: (context, child) => AnnotatedRegion(
+              value: lightSystemBars,
+              child: ConnectionNotice(
+                connectivity: internetConnectivity,
+                child: child ?? const SizedBox.shrink(),
+              ),
             ),
             home: const SplashScreen(),
             routes: {

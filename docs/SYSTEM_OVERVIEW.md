@@ -586,8 +586,8 @@ SpeakSyncPrototype/
 `-- README.md
 ```
 
-`lib/screens/dashboard.dart` is a small legacy dashboard screen and is not part
-of the current main navigation flow.
+The unused legacy `DashboardScreen` was removed in Phase 5H. The authenticated
+dashboard continues to use `MainShell` and `HomeScreen`.
 
 ## 13. Running the Application
 

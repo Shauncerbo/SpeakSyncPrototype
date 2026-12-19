@@ -64,7 +64,10 @@ class FillerFrequencyCard extends StatelessWidget {
                   ),
                   Text(
                     analysis.classification,
-                    style: TextStyle(color: color, fontSize: 13),
+                    style: TextStyle(
+                      color: statusTextColor(color),
+                      fontSize: 13,
+                    ),
                   ),
                   Text(
                     !analysis.hasTranscript
@@ -92,14 +95,17 @@ class FillerFrequencyCard extends StatelessWidget {
                   Text(
                     rate?.toStringAsFixed(2) ?? '—',
                     style: TextStyle(
-                      color: color,
+                      color: statusTextColor(color),
                       fontSize: 22,
                       fontWeight: FontWeight.w900,
                     ),
                   ),
                   Text(
                     'fillers/min',
-                    style: TextStyle(color: color, fontSize: 12),
+                    style: TextStyle(
+                      color: statusTextColor(color),
+                      fontSize: 12,
+                    ),
                   ),
                 ],
               ),

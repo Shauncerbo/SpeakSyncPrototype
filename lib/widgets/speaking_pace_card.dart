@@ -67,7 +67,10 @@ class SpeakingPaceCard extends StatelessWidget {
                   const SizedBox(height: 3),
                   Text(
                     pace.classification,
-                    style: TextStyle(color: color, fontSize: 13),
+                    style: TextStyle(
+                      color: statusTextColor(color),
+                      fontSize: 13,
+                    ),
                   ),
                   Text(
                     wpm == null
@@ -90,12 +93,18 @@ class SpeakingPaceCard extends StatelessWidget {
                   Text(
                     wpm?.toStringAsFixed(1) ?? '—',
                     style: TextStyle(
-                      color: color,
+                      color: statusTextColor(color),
                       fontSize: 22,
                       fontWeight: FontWeight.w900,
                     ),
                   ),
-                  Text('WPM', style: TextStyle(color: color, fontSize: 12)),
+                  Text(
+                    'WPM',
+                    style: TextStyle(
+                      color: statusTextColor(color),
+                      fontSize: 12,
+                    ),
+                  ),
                 ],
               ),
             ),

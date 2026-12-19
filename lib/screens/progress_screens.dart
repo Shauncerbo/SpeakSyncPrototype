@@ -9,26 +9,76 @@ import '../widgets/speaking_pace_card.dart';
 import '../widgets/filler_frequency_card.dart';
 import '../widgets/performance_scoring_panel.dart';
 import '../widgets/coaching_tips_panel.dart';
+import '../widgets/rehearsal_report_widgets.dart';
+import '../widgets/topic_progress_analytics.dart';
 import 'practice_flow.dart';
 
-class ProgressScreen extends StatelessWidget {
+class ProgressScreen extends StatefulWidget {
   const ProgressScreen({super.key});
+
+  @override
+  State<ProgressScreen> createState() => _ProgressScreenState();
+}
+
+class _ProgressScreenState extends State<ProgressScreen> {
+  String? _selectedTopicKey;
+  String? _selectedOwner;
 
   @override
   Widget build(BuildContext context) {
     final state = AppStateScope.of(context);
-    final sessions = state.sessions;
-    final topicGroups = TopicAttemptTracking.groupSessions(
+    final sessions = state.sessions
+        .where(
+          (session) =>
+              !session.isDemoSession &&
+              !session.isPrototypeData &&
+              !session.isIncompleteRehearsal,
+        )
+        .toList();
+    final groups = TopicAttemptTracking.groupSessions(
       state.topicHistory,
       userId: state.activeUserId,
     );
-    final chronologicalSessions = [...sessions]
-      ..sort((a, b) => b.dateTime.compareTo(a.dateTime));
-    final latestSession = chronologicalSessions.isEmpty
+    final selection = _selectedOwner == state.activeUserId
+        ? _selectedTopicKey
+        : null;
+    final group = groups.isEmpty
         ? null
-        : chronologicalSessions.first;
+        : groups.firstWhere(
+            (group) => group.key == selection,
+            orElse: () => groups.first,
+          );
+    final totalTime = sessions.fold(
+      Duration.zero,
+      (total, session) => total + session.duration,
+    );
+    final now = DateTime.now();
+    final weekStart = now.subtract(const Duration(days: 7));
+    final weeklyCount = sessions
+        .where(
+          (session) =>
+              !session.dateTime.isBefore(weekStart) &&
+              !session.dateTime.isAfter(now),
+        )
+        .length;
+    final latest = group?.latestAttempt;
+    final hasComparableEndpoints =
+        group != null &&
+        group.attempts.length >= 2 &&
+        [group.firstAttempt, group.latestAttempt].every(
+          (session) =>
+              session.isStoredRehearsal &&
+              !session.isDemoSession &&
+              !session.isPrototypeData &&
+              !session.isIncompleteRehearsal,
+        );
+    final comparisons = hasComparableEndpoints
+        ? group.improvementComparisons
+        : const <TopicMetricComparison>[];
+
     return SafeArea(
       child: CustomScrollView(
+        key: const PageStorageKey('progress_dashboard_scroll'),
         slivers: [
           SliverToBoxAdapter(
             child: PageFrame(
@@ -36,118 +86,159 @@ class ProgressScreen extends StatelessWidget {
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   const SpeakSyncLogo(size: 40),
-                  const SizedBox(height: 28),
-                  const Text(
+                  const SizedBox(height: 24),
+                  Text(
                     'Your progress',
-                    style: TextStyle(
-                      color: navy,
-                      fontSize: 28,
-                      fontWeight: FontWeight.w900,
-                    ),
+                    style: Theme.of(context).textTheme.headlineMedium,
                   ),
                   const SizedBox(height: 6),
                   const Text(
-                    'Small improvements become confident habits.',
-                    style: TextStyle(color: Color(0xFF617085), fontSize: 15),
+                    'See how your practice is changing over time.',
+                    style: TextStyle(color: mutedText),
                   ),
-                  const SizedBox(height: 22),
+                  const SizedBox(height: 24),
+                  const SectionHeader('Practice activity'),
+                  const SizedBox(height: 12),
                   ResponsiveCardGrid(
                     columns: 3,
-                    spacing: 10,
                     children: [
                       MetricCard(
-                        icon: Icons.workspace_premium_outlined,
-                        label: 'Average score',
-                        value: state.averageScore == null
-                            ? 'Not scored'
-                            : '${state.averageScore}',
-                        color: successGreen,
-                      ),
-                      MetricCard(
-                        icon: Icons.replay_rounded,
-                        label: 'Total sessions',
-                        value: '${sessions.length}',
+                        icon: Icons.event_repeat_rounded,
+                        label: 'Last 7 days',
+                        value:
+                            '$weeklyCount ${weeklyCount == 1 ? 'rehearsal' : 'rehearsals'}',
                       ),
                       MetricCard(
                         icon: Icons.schedule_rounded,
-                        label: 'Practice time',
-                        value: '${state.totalPracticeTime.inMinutes}m',
+                        label: 'Total practice time',
+                        value: totalTime.inMinutes == 0
+                            ? '${totalTime.inSeconds} sec'
+                            : '${totalTime.inMinutes} min',
                         color: accentTeal,
+                      ),
+                      MetricCard(
+                        icon: Icons.history_rounded,
+                        label: 'Completed rehearsals',
+                        value: '${sessions.length}',
                       ),
                     ],
                   ),
-                  const SizedBox(height: 26),
-                  const SectionHeader('Performance trend'),
-                  const SizedBox(height: 12),
-                  Card(
-                    child: Padding(
-                      padding: const EdgeInsets.fromLTRB(12, 18, 12, 8),
-                      child: sessions.isEmpty
-                          ? const SizedBox(
-                              height: 160,
-                              child: Center(
-                                child: Text(
-                                  'Complete a session to build your chart.',
-                                ),
-                              ),
-                            )
-                          : ProgressChart(sessions: sessions),
-                    ),
-                  ),
-                  const SizedBox(height: 28),
-                  const SectionHeader('Topics & attempts'),
+                  const SizedBox(height: 24),
+                  const SectionHeader('Topic progress'),
                   const SizedBox(height: 6),
                   const Text(
-                    'Repeated rehearsals are grouped by speech type and topic.',
-                    style: TextStyle(color: Color(0xFF617085), fontSize: 13),
+                    'Compare attempts of the same speech topic and type.',
+                    style: TextStyle(color: mutedText, fontSize: 13),
                   ),
                   const SizedBox(height: 12),
-                  if (topicGroups.isEmpty)
+                  if (group == null)
                     const InfoBanner(
                       icon: Icons.topic_outlined,
                       title: 'No practiced topics yet',
-                      message: 'Saved rehearsal attempts will be grouped here.',
+                      message:
+                          'Save your first rehearsal to start tracking topic-based progress.',
                     )
-                  else
-                    ...topicGroups.map(
-                      (group) => Padding(
-                        padding: const EdgeInsets.only(bottom: 10),
-                        child: _TopicGroupCard(
-                          group: group,
-                          onTap: () => Navigator.of(context).push(
-                            MaterialPageRoute<void>(
-                              builder: (_) => TopicAttemptsScreen(group: group),
-                            ),
-                          ),
+                  else ...[
+                    InputDecorator(
+                      decoration: const InputDecoration(
+                        labelText: 'Speech topic',
+                        prefixIcon: Icon(Icons.topic_outlined),
+                      ),
+                      child: DropdownButtonHideUnderline(
+                        child: DropdownButton<String>(
+                          key: const Key('progress_topic_selector'),
+                          value: group.key,
+                          isExpanded: true,
+                          itemHeight: null,
+                          items: [
+                            for (final item in groups)
+                              DropdownMenuItem(
+                                value: item.key,
+                                child: Padding(
+                                  padding: const EdgeInsets.symmetric(
+                                    vertical: 8,
+                                  ),
+                                  child: Text(
+                                    '${item.topic.isEmpty ? 'Untitled topic' : item.topic} · ${item.speechType}',
+                                    maxLines: 2,
+                                    overflow: TextOverflow.ellipsis,
+                                  ),
+                                ),
+                              ),
+                          ],
+                          onChanged: (value) {
+                            if (value == null) return;
+                            setState(() {
+                              _selectedTopicKey = value;
+                              _selectedOwner = state.activeUserId;
+                            });
+                          },
                         ),
                       ),
                     ),
-                  const SizedBox(height: 12),
-                  _WeakestAreaCard(session: latestSession),
-                  const SizedBox(height: 26),
-                  const SectionHeader('Session history'),
-                  const SizedBox(height: 12),
-                  if (sessions.isEmpty)
-                    const InfoBanner(
-                      icon: Icons.mic_none_rounded,
-                      title: 'No practice sessions yet',
-                      message: 'Your saved rehearsal reports will appear here.',
-                    )
-                  else
-                    ...sessions.map(
-                      (session) => Padding(
-                        padding: const EdgeInsets.only(bottom: 10),
-                        child: SessionCard(
-                          session: session,
-                          onTap: () => Navigator.of(context).push(
-                            MaterialPageRoute<void>(
-                              builder: (_) =>
-                                  SessionDetailsScreen(session: session),
+                    const SizedBox(height: 10),
+                    Text(
+                      '${group.attempts.length} ${group.attempts.length == 1 ? 'attempt' : 'attempts'} · ${group.rankedAttempts.length} eligible overall scores',
+                      style: const TextStyle(color: mutedText, fontSize: 12),
+                    ),
+                    const SizedBox(height: 16),
+                    TopicProgressAnalytics(
+                      key: ValueKey((group.ownerUserId, group.key)),
+                      group: group,
+                    ),
+                    const SizedBox(height: 18),
+                    Card(
+                      child: Padding(
+                        padding: const EdgeInsets.symmetric(horizontal: 12),
+                        child: ExpansionTile(
+                          title: const Text(
+                            'Delivery measurements',
+                            style: TextStyle(
+                              color: navy,
+                              fontWeight: FontWeight.w700,
                             ),
                           ),
+                          subtitle: const Text(
+                            'First-to-latest WPM, fillers and visual measurements',
+                            style: TextStyle(color: mutedText, fontSize: 12),
+                          ),
+                          children: [
+                            if (comparisons.isEmpty)
+                              const Padding(
+                                padding: EdgeInsets.only(bottom: 14),
+                                child: Text(
+                                  'Comparable final measurements are unavailable for these attempts.',
+                                  style: TextStyle(color: mutedText),
+                                ),
+                              )
+                            else
+                              for (final comparison in comparisons)
+                                Padding(
+                                  padding: const EdgeInsets.only(bottom: 8),
+                                  child: _TopicImprovementCard(
+                                    comparison: comparison,
+                                  ),
+                                ),
+                          ],
                         ),
                       ),
                     ),
+                    const SizedBox(height: 18),
+                    _WeakestAreaCard(
+                      session:
+                          latest != null &&
+                              !latest.isDemoSession &&
+                              !latest.isPrototypeData &&
+                              !latest.isIncompleteRehearsal
+                          ? latest
+                          : null,
+                    ),
+                  ],
+                  const SizedBox(height: 18),
+                  const Text(
+                    'Manage saved attempts and open individual reports in Rehearsals.',
+                    style: TextStyle(color: mutedText, fontSize: 12),
+                  ),
                 ],
               ),
             ),
@@ -273,188 +364,123 @@ class _RankingCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final highlight = isBest ? warningOrange : primaryBlue;
-    return Card(
-      key: Key('ranked_attempt_${session.id}'),
-      margin: EdgeInsets.zero,
-      elevation: isBest ? 2 : 0,
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(16),
-        side: BorderSide(
-          color: isBest
-              ? warningOrange.withValues(alpha: .55)
-              : const Color(0xFFE2E8F0),
-        ),
+    final rankBadge = Container(
+      width: 42,
+      height: 42,
+      padding: const EdgeInsets.all(5),
+      alignment: Alignment.center,
+      decoration: BoxDecoration(
+        color: highlight.withValues(alpha: .12),
+        shape: BoxShape.circle,
       ),
-      clipBehavior: Clip.antiAlias,
-      child: InkWell(
-        onTap: onTap,
-        child: Padding(
-          padding: const EdgeInsets.all(14),
-          child: Row(
-            children: [
-              Container(
-                width: 42,
-                height: 42,
-                alignment: Alignment.center,
-                decoration: BoxDecoration(
-                  color: highlight.withValues(alpha: .12),
-                  shape: BoxShape.circle,
-                ),
-                child: Text(
-                  '#$rank',
-                  style: TextStyle(
-                    color: highlight,
-                    fontWeight: FontWeight.w900,
-                  ),
-                ),
-              ),
-              const SizedBox(width: 12),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    if (isBest) ...[
-                      Container(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 8,
-                          vertical: 3,
-                        ),
-                        decoration: BoxDecoration(
-                          color: warningOrange.withValues(alpha: .12),
-                          borderRadius: BorderRadius.circular(20),
-                        ),
-                        child: const Text(
-                          'BEST ATTEMPT',
-                          style: TextStyle(
-                            color: Color(0xFF9A5B00),
-                            fontSize: 10,
-                            fontWeight: FontWeight.w900,
-                            letterSpacing: .4,
-                          ),
-                        ),
-                      ),
-                      const SizedBox(height: 5),
-                    ],
-                    Text(
-                      'Attempt $attemptNumber',
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(
-                        color: navy,
-                        fontSize: 15,
-                        fontWeight: FontWeight.w800,
-                      ),
-                    ),
-                    const SizedBox(height: 4),
-                    Text(
-                      '${formatDate(session.dateTime)} • ${session.speechType}',
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(
-                        color: Color(0xFF617085),
-                        fontSize: 12,
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-              const SizedBox(width: 10),
-              Column(
-                crossAxisAlignment: CrossAxisAlignment.end,
-                children: [
-                  Text(
-                    session.rankableOverallScore?.toStringAsFixed(2) ??
-                        'Unavailable',
-                    style: TextStyle(
-                      color: highlight,
-                      fontSize: 24,
-                      fontWeight: FontWeight.w900,
-                    ),
-                  ),
-                  const Text(
-                    'SCORE',
-                    style: TextStyle(
-                      color: Color(0xFF7A8798),
-                      fontSize: 9,
-                      fontWeight: FontWeight.w800,
-                      letterSpacing: .5,
-                    ),
-                  ),
-                ],
-              ),
-              const SizedBox(width: 2),
-              const Icon(
-                Icons.chevron_right_rounded,
-                color: Color(0xFF8B98AA),
-                size: 18,
-              ),
-            ],
+      child: FittedBox(
+        fit: BoxFit.scaleDown,
+        child: Text(
+          '#$rank',
+          style: TextStyle(
+            color: isBest ? const Color(0xFF9A5B00) : primaryBlue,
+            fontWeight: FontWeight.w800,
           ),
         ),
       ),
     );
-  }
-}
-
-class _TopicGroupCard extends StatelessWidget {
-  const _TopicGroupCard({required this.group, required this.onTap});
-
-  final TopicAttemptGroup group;
-  final VoidCallback onTap;
-
-  @override
-  Widget build(BuildContext context) {
+    final details = Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        if (isBest) ...[
+          const _AttemptBadge(label: 'BEST ATTEMPT', best: true),
+          const SizedBox(height: 5),
+        ],
+        Text(
+          'Attempt $attemptNumber',
+          style: const TextStyle(
+            color: navy,
+            fontSize: 15,
+            fontWeight: FontWeight.w800,
+          ),
+        ),
+        const SizedBox(height: 4),
+        Text(
+          '${formatDate(session.dateTime)} · ${session.speechType}',
+          style: const TextStyle(color: mutedText, fontSize: 12),
+        ),
+      ],
+    );
+    Widget score({required bool compact}) => Column(
+      crossAxisAlignment: compact
+          ? CrossAxisAlignment.start
+          : CrossAxisAlignment.end,
+      children: [
+        Text(
+          session.rankableOverallScore?.toStringAsFixed(2) ?? 'Unavailable',
+          style: TextStyle(
+            color: isBest ? const Color(0xFF9A5B00) : primaryBlue,
+            fontSize: 22,
+            fontWeight: FontWeight.w900,
+          ),
+        ),
+        const Text(
+          'PROVISIONAL SCORE',
+          style: TextStyle(
+            color: mutedText,
+            fontSize: 10,
+            fontWeight: FontWeight.w700,
+          ),
+        ),
+      ],
+    );
     return Card(
+      key: Key('ranked_attempt_${session.id}'),
       margin: EdgeInsets.zero,
-      elevation: 0,
       shape: RoundedRectangleBorder(
         borderRadius: BorderRadius.circular(16),
-        side: const BorderSide(color: Color(0xFFE2E8F0)),
+        side: BorderSide(
+          color: isBest ? warningOrange.withValues(alpha: .55) : surfaceBorder,
+        ),
       ),
       clipBehavior: Clip.antiAlias,
       child: InkWell(
         onTap: onTap,
         child: Padding(
           padding: const EdgeInsets.all(14),
-          child: Row(
-            children: [
-              Container(
-                width: 42,
-                height: 42,
-                decoration: BoxDecoration(
-                  color: primaryBlue.withValues(alpha: .1),
-                  borderRadius: BorderRadius.circular(14),
-                ),
-                child: const Icon(Icons.topic_outlined, color: primaryBlue),
-              ),
-              const SizedBox(width: 12),
-              Expanded(
-                child: Column(
+          child: LayoutBuilder(
+            builder: (context, constraints) {
+              final compact =
+                  constraints.maxWidth < 340 ||
+                  MediaQuery.textScalerOf(context).scale(14) > 18;
+              if (compact) {
+                return Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Text(
-                      group.topic,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(
-                        color: navy,
-                        fontSize: 15,
-                        fontWeight: FontWeight.w800,
-                      ),
+                    Row(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        rankBadge,
+                        const SizedBox(width: 12),
+                        Expanded(child: details),
+                        const Icon(
+                          Icons.chevron_right_rounded,
+                          color: mutedText,
+                        ),
+                      ],
                     ),
-                    const SizedBox(height: 4),
-                    Text(
-                      '${group.speechType} • ${group.attempts.length} ${group.attempts.length == 1 ? 'attempt' : 'attempts'}',
-                      style: const TextStyle(
-                        color: Color(0xFF617085),
-                        fontSize: 12,
-                      ),
-                    ),
+                    const SizedBox(height: 8),
+                    score(compact: true),
                   ],
-                ),
-              ),
-              const Icon(Icons.chevron_right_rounded, color: Color(0xFF8B98AA)),
-            ],
+                );
+              }
+              return Row(
+                children: [
+                  rankBadge,
+                  const SizedBox(width: 12),
+                  Expanded(child: details),
+                  const SizedBox(width: 12),
+                  score(compact: false),
+                  const SizedBox(width: 4),
+                  const Icon(Icons.chevron_right_rounded, color: mutedText),
+                ],
+              );
+            },
           ),
         ),
       ),
@@ -472,9 +498,16 @@ class TopicAttemptsScreen extends StatelessWidget {
     final state = AppStateScope.of(context);
     if (state.activeUserId == null ||
         state.activeUserId != this.group.ownerUserId) {
-      return const Scaffold(
-        body: Center(
-          child: Text('This topic is unavailable for the current account.'),
+      return Scaffold(
+        appBar: AppBar(title: const Text('Topic Attempts')),
+        body: const Center(
+          child: Padding(
+            padding: EdgeInsets.all(24),
+            child: Text(
+              'This topic is unavailable for the current account.',
+              textAlign: TextAlign.center,
+            ),
+          ),
         ),
       );
     }
@@ -483,9 +516,16 @@ class TopicAttemptsScreen extends StatelessWidget {
       userId: state.activeUserId,
     ).where((item) => item.key == this.group.key);
     if (matches.isEmpty) {
-      return const Scaffold(
-        body: Center(
-          child: Text('No saved attempts are available for this topic.'),
+      return Scaffold(
+        appBar: AppBar(title: const Text('Topic Attempts')),
+        body: const Center(
+          child: Padding(
+            padding: EdgeInsets.all(24),
+            child: Text(
+              'No saved attempts are available for this topic.',
+              textAlign: TextAlign.center,
+            ),
+          ),
         ),
       );
     }
@@ -503,19 +543,67 @@ class TopicAttemptsScreen extends StatelessWidget {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text(
-                  'Topic: ${group.topic}',
-                  key: const Key('topic_attempts_title'),
-                  style: const TextStyle(
+                Container(
+                  width: double.infinity,
+                  padding: const EdgeInsets.all(20),
+                  decoration: BoxDecoration(
                     color: navy,
-                    fontSize: 25,
-                    fontWeight: FontWeight.w900,
+                    borderRadius: BorderRadius.circular(24),
                   ),
-                ),
-                const SizedBox(height: 6),
-                Text(
-                  '${group.speechType} • ${group.attempts.length} recorded ${group.attempts.length == 1 ? 'attempt' : 'attempts'} • ${group.rankedAttempts.length} eligible',
-                  style: const TextStyle(color: Color(0xFF617085)),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        group.speechType,
+                        style: const TextStyle(
+                          color: cyanAccent,
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+                      const SizedBox(height: 8),
+                      Text(
+                        'Topic: ${group.topic}',
+                        key: const Key('topic_attempts_title'),
+                        style: const TextStyle(
+                          color: surface,
+                          fontSize: 25,
+                          height: 1.2,
+                          fontWeight: FontWeight.w800,
+                        ),
+                      ),
+                      const SizedBox(height: 8),
+                      Text(
+                        '${group.attempts.length} recorded ${group.attempts.length == 1 ? 'attempt' : 'attempts'} · ${group.rankedAttempts.length} eligible for ranking',
+                        style: const TextStyle(color: Color(0xFFD3DFEB)),
+                      ),
+                      const SizedBox(height: 4),
+                      Text(
+                        'Latest: ${formatDate(group.latestAttempt.dateTime)}',
+                        style: const TextStyle(
+                          color: Color(0xFFD3DFEB),
+                          fontSize: 13,
+                        ),
+                      ),
+                      const SizedBox(height: 18),
+                      FilledButton.icon(
+                        key: const Key('practice_topic_again'),
+                        onPressed: () => Navigator.of(context).push(
+                          MaterialPageRoute<void>(
+                            builder: (_) => PracticeSetupScreen(
+                              initialSession: group.latestAttempt,
+                            ),
+                          ),
+                        ),
+                        icon: const Icon(Icons.replay_rounded),
+                        label: const Text('Practice This Topic Again'),
+                        style: FilledButton.styleFrom(
+                          minimumSize: const Size(double.infinity, 54),
+                          backgroundColor: cyanAccent,
+                          foregroundColor: navy,
+                        ),
+                      ),
+                    ],
+                  ),
                 ),
                 const SizedBox(height: 20),
                 InfoBanner(
@@ -611,22 +699,6 @@ class TopicAttemptsScreen extends StatelessWidget {
                     ),
                   ),
                 ),
-                const SizedBox(height: 10),
-                FilledButton.icon(
-                  key: const Key('practice_topic_again'),
-                  onPressed: () => Navigator.of(context).push(
-                    MaterialPageRoute<void>(
-                      builder: (_) => PracticeSetupScreen(
-                        initialSession: group.latestAttempt,
-                      ),
-                    ),
-                  ),
-                  icon: const Icon(Icons.replay_rounded),
-                  label: const Text('Practice This Topic Again'),
-                  style: FilledButton.styleFrom(
-                    minimumSize: const Size(double.infinity, 54),
-                  ),
-                ),
               ],
             ),
           ),
@@ -716,6 +788,14 @@ class _TopicAttemptCard extends StatelessWidget {
     final pace = session.monitorPace && session.speechAudioIncomplete != true
         ? session.speakingPace.wordsPerMinute
         : null;
+    final scoring = session.performanceScoring;
+    final scoreAllowed =
+        !session.isDemoSession &&
+        !session.isPrototypeData &&
+        !session.isIncompleteRehearsal;
+    String? scoreText(double? score) => !scoreAllowed || score == null
+        ? null
+        : 'Provisional score: ${score.toStringAsFixed(2)}';
     final fillerAnalysis = session.fillerAnalysis;
     final fillersAvailable =
         session.monitorFillers &&
@@ -753,17 +833,24 @@ class _TopicAttemptCard extends StatelessWidget {
                       ),
                     ),
                   ),
-                  if (isLatest) const _AttemptBadge(label: 'LATEST'),
-                  if (session.isIncompleteRehearsal)
-                    const _AttemptBadge(label: 'INCOMPLETE'),
-                  if (isBest) ...[
-                    const SizedBox(width: 6),
-                    const _AttemptBadge(label: 'BEST ATTEMPT', best: true),
-                  ],
                   const SizedBox(width: 4),
                   const Icon(Icons.chevron_right_rounded),
                 ],
               ),
+              if (isLatest || session.isIncompleteRehearsal || isBest) ...[
+                const SizedBox(height: 6),
+                Wrap(
+                  spacing: 6,
+                  runSpacing: 6,
+                  children: [
+                    if (isLatest) const _AttemptBadge(label: 'LATEST'),
+                    if (session.isIncompleteRehearsal)
+                      const _AttemptBadge(label: 'INCOMPLETE'),
+                    if (isBest)
+                      const _AttemptBadge(label: 'BEST ATTEMPT', best: true),
+                  ],
+                ),
+              ],
               const SizedBox(height: 4),
               Text(
                 '${formatDate(session.dateTime)} • ${formatDuration(session.duration)}${performanceRank == null ? '' : ' • Rank #$performanceRank'}',
@@ -775,9 +862,10 @@ class _TopicAttemptCard extends StatelessWidget {
                 runSpacing: 8,
                 children: [
                   _AttemptMetric(
-                    label: 'Overall',
+                    label: 'Provisional overall',
                     value:
-                        session.provisionalOverallScore?.toStringAsFixed(2) ??
+                        (scoreAllowed ? scoring.overall.score : null)
+                            ?.toStringAsFixed(2) ??
                         'Unavailable',
                   ),
                   _AttemptMetric(
@@ -787,6 +875,7 @@ class _TopicAttemptCard extends StatelessWidget {
                         : pace == null
                         ? 'Unavailable'
                         : '${pace.round()} WPM',
+                    score: scoreText(scoring.pace.score),
                   ),
                   _AttemptMetric(
                     label: 'Fillers',
@@ -795,6 +884,7 @@ class _TopicAttemptCard extends StatelessWidget {
                         : !fillersAvailable
                         ? 'Unavailable'
                         : '${fillerAnalysis.total} (${fillerAnalysis.perMinute!.toStringAsFixed(1)}/min)',
+                    score: scoreText(scoring.fillers.score),
                   ),
                   _AttemptMetric(
                     label: 'Posture',
@@ -803,6 +893,7 @@ class _TopicAttemptCard extends StatelessWidget {
                         : session.measuredPosturePercentage == null
                         ? 'Unavailable'
                         : '${session.measuredPosturePercentage}%',
+                    score: scoreText(scoring.posture.score),
                   ),
                   _AttemptMetric(
                     label: 'Camera-facing',
@@ -811,6 +902,7 @@ class _TopicAttemptCard extends StatelessWidget {
                         : session.measuredAttentionPercentage == null
                         ? 'Unavailable'
                         : '${session.measuredAttentionPercentage}%',
+                    score: scoreText(scoring.cameraFacing.score),
                   ),
                 ],
               ),
@@ -855,10 +947,11 @@ class _AttemptBadge extends StatelessWidget {
 }
 
 class _AttemptMetric extends StatelessWidget {
-  const _AttemptMetric({required this.label, required this.value});
+  const _AttemptMetric({required this.label, required this.value, this.score});
 
   final String label;
   final String value;
+  final String? score;
 
   @override
   Widget build(BuildContext context) => Container(
@@ -885,6 +978,17 @@ class _AttemptMetric extends StatelessWidget {
             fontWeight: FontWeight.w800,
           ),
         ),
+        if (score != null) ...[
+          const SizedBox(height: 4),
+          Text(
+            score!,
+            style: const TextStyle(
+              color: primaryBlue,
+              fontSize: 11,
+              fontWeight: FontWeight.w700,
+            ),
+          ),
+        ],
       ],
     ),
   );
@@ -918,41 +1022,7 @@ class SessionDetailsScreen extends StatelessWidget {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Center(
-                  child: Column(
-                    children: [
-                      ScoreRing(
-                        score: session.provisionalOverallScore,
-                        size: 140,
-                      ),
-                      const SizedBox(height: 18),
-                      Text(
-                        session.title,
-                        textAlign: TextAlign.center,
-                        style: const TextStyle(
-                          color: navy,
-                          fontSize: 23,
-                          fontWeight: FontWeight.w900,
-                        ),
-                      ),
-                      const SizedBox(height: 6),
-                      Text(
-                        '${formatDate(session.dateTime)} • ${formatDuration(session.duration)}',
-                        style: const TextStyle(color: Color(0xFF617085)),
-                      ),
-                      const SizedBox(height: 5),
-                      Text(
-                        '${session.speechType} • ${session.languageMode}${session.isDemoSession ? ' • Demo example, not student results' : ''}',
-                        textAlign: TextAlign.center,
-                        style: const TextStyle(
-                          color: accentTeal,
-                          fontSize: 13,
-                          fontWeight: FontWeight.w700,
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
+                RehearsalReportSummary(session: session),
                 const SizedBox(height: 30),
                 if (session.isIncompleteRehearsal) ...[
                   const InfoBanner(
@@ -996,14 +1066,8 @@ class SessionDetailsScreen extends StatelessWidget {
                 ],
                 const SizedBox(height: 10),
                 VisualCoverageBanner(session: session),
-                _DetailScore(
-                  label: 'Acceptable posture time (prototype thresholds)',
-                  value: session.measuredPosturePercentage,
-                ),
-                _DetailScore(
-                  label: 'Estimated camera-facing time (not eye contact)',
-                  value: session.measuredAttentionPercentage,
-                ),
+                const SizedBox(height: 10),
+                VisualMeasurementCards(session: session),
                 const SizedBox(height: 14),
                 const SectionHeader('Performance Scores'),
                 const SizedBox(height: 12),
@@ -1035,7 +1099,9 @@ class SessionDetailsScreen extends StatelessWidget {
                                       backgroundColor: warningOrange.withValues(
                                         alpha: .1,
                                       ),
-                                      foregroundColor: warningOrange,
+                                      foregroundColor: statusTextColor(
+                                        warningOrange,
+                                      ),
                                       child: Text('${entry.value}'),
                                     ),
                                     title: Text(
@@ -1059,19 +1125,7 @@ class SessionDetailsScreen extends StatelessWidget {
                   const SizedBox(height: 26),
                   const SectionHeader('Text transcript'),
                   const SizedBox(height: 12),
-                  Card(
-                    child: Padding(
-                      padding: const EdgeInsets.all(16),
-                      child: Text(
-                        session.textTranscript!,
-                        style: const TextStyle(
-                          color: Color(0xFF334155),
-                          height: 1.5,
-                          fontSize: 15,
-                        ),
-                      ),
-                    ),
-                  ),
+                  RehearsalTranscriptCard(transcript: session.textTranscript!),
                 ],
                 if (session.hasScriptComparison) ...[
                   const SizedBox(height: 26),
@@ -1100,7 +1154,9 @@ class SessionDetailsScreen extends StatelessWidget {
                 const SectionHeader('Coaching tips'),
                 const SizedBox(height: 12),
                 CoachingTipsPanel(session: session),
-                const SizedBox(height: 18),
+                const SizedBox(height: 26),
+                const SectionHeader('Next steps'),
+                const SizedBox(height: 12),
                 FilledButton.icon(
                   key: const Key('practice_topic_again_details'),
                   onPressed: () => Navigator.of(context).push(
@@ -1121,54 +1177,12 @@ class SessionDetailsScreen extends StatelessWidget {
                   style: OutlinedButton.styleFrom(
                     minimumSize: const Size(double.infinity, 52),
                   ),
-                  child: const Text('Back to Progress'),
+                  child: const Text('Back'),
                 ),
               ],
             ),
           ),
         ),
-      ),
-    );
-  }
-}
-
-class _DetailScore extends StatelessWidget {
-  const _DetailScore({required this.label, required this.value});
-  final String label;
-  final int? value;
-
-  @override
-  Widget build(BuildContext context) {
-    final color = value == null ? const Color(0xFF617085) : accentTeal;
-    return Padding(
-      padding: const EdgeInsets.only(bottom: 12),
-      child: Column(
-        children: [
-          Row(
-            children: [
-              Expanded(
-                child: Text(
-                  label,
-                  style: const TextStyle(fontWeight: FontWeight.w700),
-                ),
-              ),
-              Text(
-                value == null ? 'Unavailable' : '$value%',
-                style: TextStyle(color: color, fontWeight: FontWeight.w800),
-              ),
-            ],
-          ),
-          const SizedBox(height: 7),
-          ClipRRect(
-            borderRadius: BorderRadius.circular(8),
-            child: LinearProgressIndicator(
-              value: value == null ? 0 : value! / 100,
-              minHeight: 8,
-              color: color,
-              backgroundColor: const Color(0xFFE4EAF2),
-            ),
-          ),
-        ],
       ),
     );
   }

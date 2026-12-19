@@ -7,7 +7,7 @@ const _tutorialSteps = <_TutorialStep>[
     icon: Icons.mic_rounded,
     title: 'Start a rehearsal',
     message:
-        'Tap the microphone button on Home to begin. You will complete Practice Setup, Device Check, and the camera preview before recording starts.',
+        'Tap Start Practice on Home. Complete Speech Details, Monitoring Preferences, and the Readiness Check before recording starts.',
   ),
   _TutorialStep(
     icon: Icons.description_outlined,
@@ -25,7 +25,7 @@ const _tutorialSteps = <_TutorialStep>[
     icon: Icons.insights_rounded,
     title: 'Review your progress',
     message:
-        'End the rehearsal to review measured results and coaching. Save the report, then open Progress to revisit reports and topic attempts.',
+        'End the rehearsal to review measured results and coaching. Save the report, then open Rehearsals to revisit reports or Progress to view topic attempts.',
   ),
 ];
 
@@ -38,7 +38,9 @@ Future<bool> showSpeakSyncTutorial(BuildContext context) async {
     barrierDismissible: false,
     barrierLabel: 'SpeakSync tutorial',
     barrierColor: const Color(0xC9000B1E),
-    transitionDuration: const Duration(milliseconds: 260),
+    transitionDuration: MediaQuery.disableAnimationsOf(context)
+        ? Duration.zero
+        : const Duration(milliseconds: 260),
     pageBuilder: (context, animation, secondaryAnimation) =>
         const _SpeakSyncTutorial(),
     transitionBuilder: (context, animation, secondaryAnimation, child) {
@@ -84,6 +86,7 @@ class _SpeakSyncTutorialState extends State<_SpeakSyncTutorial> {
   Widget build(BuildContext context) {
     final step = _tutorialSteps[_stepIndex];
     final compact = MediaQuery.sizeOf(context).height < 600;
+    final reduceMotion = MediaQuery.disableAnimationsOf(context);
 
     return PopScope(
       canPop: false,
@@ -145,7 +148,9 @@ class _SpeakSyncTutorialState extends State<_SpeakSyncTutorial> {
                         ),
                         SizedBox(height: compact ? 18 : 28),
                         AnimatedSwitcher(
-                          duration: const Duration(milliseconds: 220),
+                          duration: reduceMotion
+                              ? Duration.zero
+                              : const Duration(milliseconds: 220),
                           transitionBuilder: (child, animation) =>
                               FadeTransition(
                                 opacity: animation,
@@ -162,9 +167,14 @@ class _SpeakSyncTutorialState extends State<_SpeakSyncTutorial> {
                             children: [
                               TweenAnimationBuilder<double>(
                                 key: ValueKey('tutorial_icon_$_stepIndex'),
-                                duration: const Duration(milliseconds: 500),
+                                duration: reduceMotion
+                                    ? Duration.zero
+                                    : const Duration(milliseconds: 500),
                                 curve: Curves.easeOutBack,
-                                tween: Tween(begin: .82, end: 1),
+                                tween: Tween(
+                                  begin: reduceMotion ? 1 : .82,
+                                  end: 1,
+                                ),
                                 builder: (context, scale, child) =>
                                     Transform.scale(scale: scale, child: child),
                                 child: Container(
@@ -215,7 +225,9 @@ class _SpeakSyncTutorialState extends State<_SpeakSyncTutorial> {
                             _tutorialSteps.length,
                             (index) => AnimatedContainer(
                               key: Key('tutorial_indicator_$index'),
-                              duration: const Duration(milliseconds: 180),
+                              duration: reduceMotion
+                                  ? Duration.zero
+                                  : const Duration(milliseconds: 180),
                               width: index == _stepIndex ? 24 : 8,
                               height: 8,
                               margin: const EdgeInsets.symmetric(horizontal: 3),
@@ -229,7 +241,11 @@ class _SpeakSyncTutorialState extends State<_SpeakSyncTutorial> {
                           ),
                         ),
                         SizedBox(height: compact ? 18 : 24),
-                        Row(
+                        OverflowBar(
+                          alignment: MainAxisAlignment.spaceBetween,
+                          overflowAlignment: OverflowBarAlignment.end,
+                          spacing: 8,
+                          overflowSpacing: 8,
                           children: [
                             if (_stepIndex == 0)
                               TextButton(
@@ -245,7 +261,6 @@ class _SpeakSyncTutorialState extends State<_SpeakSyncTutorial> {
                                 icon: const Icon(Icons.arrow_back_rounded),
                                 label: const Text('Back'),
                               ),
-                            const Spacer(),
                             FilledButton.icon(
                               key: const Key('tutorial_next'),
                               onPressed: _next,

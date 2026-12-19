@@ -4,6 +4,7 @@ import '../auth_service.dart';
 import '../core/app_theme.dart';
 import '../login.dart';
 import '../state/app_state.dart';
+import '../widgets/common_widgets.dart';
 import 'email_verification_screen.dart';
 import 'main_shell.dart';
 
@@ -52,13 +53,17 @@ class _AuthenticatedHomeState extends State<AuthenticatedHome> {
       builder: (context, snapshot) {
         if (snapshot.connectionState != ConnectionState.done) {
           return const Scaffold(
-            body: Center(child: CircularProgressIndicator()),
+            body: SafeArea(
+              child: ScrollableCenter(
+                child: AppLoadingIndicator(label: 'Opening your account'),
+              ),
+            ),
           );
         }
         if (snapshot.hasError) {
           return Scaffold(
             body: SafeArea(
-              child: Center(
+              child: ScrollableCenter(
                 child: ConstrainedBox(
                   constraints: const BoxConstraints(maxWidth: 480),
                   child: Padding(

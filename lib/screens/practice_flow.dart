@@ -25,6 +25,7 @@ import '../services/camera_framing_summary.dart';
 import '../widgets/live_feedback_overlay.dart';
 import '../widgets/performance_scoring_panel.dart';
 import '../widgets/coaching_tips_panel.dart';
+import '../widgets/rehearsal_report_widgets.dart';
 import '../services/posture_analysis.dart';
 import '../services/face_attention.dart';
 import '../services/posture_landmarker_service.dart';
@@ -34,11 +35,27 @@ import '../services/performance_scoring.dart';
 import '../services/script_comparison_service.dart';
 import '../services/speech_document_service.dart';
 import '../services/speaking_pace.dart';
+import '../services/topic_attempt_tracking.dart';
 import '../state/app_state.dart';
 import '../widgets/common_widgets.dart';
 import '../widgets/speaking_pace_card.dart';
 import '../widgets/filler_frequency_card.dart';
+import '../widgets/practice_step_indicator.dart';
 import 'main_shell.dart';
+
+Route<void> _practiceReadinessRoute(
+  BuildContext context,
+  WidgetBuilder builder,
+) {
+  if (!MediaQuery.disableAnimationsOf(context)) {
+    return MaterialPageRoute<void>(builder: builder);
+  }
+  return PageRouteBuilder<void>(
+    transitionDuration: Duration.zero,
+    reverseTransitionDuration: Duration.zero,
+    pageBuilder: (context, _, _) => builder(context),
+  );
+}
 
 class PracticeSetupScreen extends StatefulWidget {
   const PracticeSetupScreen({super.key, this.initialSession});
@@ -51,12 +68,16 @@ class PracticeSetupScreen extends StatefulWidget {
   State<PracticeSetupScreen> createState() => _PracticeSetupScreenState();
 }
 
-class _PracticeSetupScreenState extends State<PracticeSetupScreen> {
+class _PracticeSetupScreenState extends State<PracticeSetupScreen>
+    with SingleTickerProviderStateMixin {
   final _formKey = GlobalKey<FormState>();
   final _titleController = TextEditingController();
   final _speechContentController = TextEditingController();
+  final _stepScroll = ScrollController();
+  late final AnimationController _stepAnimation;
+  int _step = 1;
+  bool _openingReadiness = false;
   String? _speechType;
-  String? _languageMode;
   String? _duration;
   bool _body = true;
   bool _cameraAttention = true;
@@ -69,19 +90,23 @@ class _PracticeSetupScreenState extends State<PracticeSetupScreen> {
   final _documentService = const SpeechDocumentService();
 
   static const _speechTypes = ['Prepared', 'Persuasive', 'Impromptu'];
-  static const _languages = [
-    'English',
-    'English–Filipino',
-    'English–Bisaya',
-    'Mixed Language',
-  ];
   static const _durations = [
     '1 minute',
     '3 minutes',
     '5 minutes',
     '10 minutes',
-    'No fixed duration',
+    '15 minutes',
   ];
+
+  @override
+  void initState() {
+    super.initState();
+    _stepAnimation = AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: 170),
+      value: 1,
+    );
+  }
 
   @override
   void didChangeDependencies() {
@@ -99,9 +124,6 @@ class _PracticeSetupScreenState extends State<PracticeSetupScreen> {
       if (_speechTypes.contains(initialSession.speechType)) {
         _speechType = initialSession.speechType;
       }
-      if (_languages.contains(initialSession.languageMode)) {
-        _languageMode = initialSession.languageMode;
-      }
       if (initialSession.speechType == 'Prepared' ||
           initialSession.speechType == 'Persuasive') {
         _speechContentController.text = initialSession.referenceScript ?? '';
@@ -115,12 +137,81 @@ class _PracticeSetupScreenState extends State<PracticeSetupScreen> {
   void dispose() {
     _titleController.dispose();
     _speechContentController.dispose();
+    _stepScroll.dispose();
+    _stepAnimation.dispose();
     super.dispose();
   }
 
-  void _continue() {
+  void _showStep(int step) {
+    FocusScope.of(context).unfocus();
+    if (_stepScroll.hasClients) _stepScroll.jumpTo(0);
+    setState(() => _step = step);
+    if (MediaQuery.disableAnimationsOf(context)) {
+      _stepAnimation.value = 1;
+    } else {
+      _stepAnimation.forward(from: 0);
+    }
+  }
+
+  String? _validateSpeechTitle(String? value) {
+    final title = value?.trim() ?? '';
+    if (title.isEmpty) return 'Please enter a speech title.';
+
+    final state = AppStateScope.of(context, listen: false);
+    final owner = state.activeUserId;
+    if (owner == null) return null;
+    // Use the same normalization as topic grouping, without including type
+    // when checking whether a new topic title has already been used.
+    final titleKey = TopicAttemptTracking.topicKey(title, '');
+    final matches = state.topicHistory.where(
+      (session) =>
+          session.ownerUserId == owner &&
+          TopicAttemptTracking.topicKey(session.title, '') == titleKey,
+    );
+    if (matches.isEmpty) return null;
+
+    // An explicit repeat of an existing topic is an attempt, not a new topic.
+    // Editing its title or speech type must not bypass duplicate validation.
+    final original = widget.initialSession;
+    if (original != null &&
+        original.ownerUserId == owner &&
+        matches.any((session) => session.id == original.id) &&
+        TopicAttemptTracking.topicKey(original.title, original.speechType) ==
+            TopicAttemptTracking.topicKey(title, _speechType ?? '')) {
+      return null;
+    }
+    return 'Topic title already used. Open Rehearsals and choose Practice This Topic Again.';
+  }
+
+  void _continueDetails() {
     if (_isExtractingDocument) return;
-    if (!_formKey.currentState!.validate()) return;
+    final errors = _formKey.currentState!.validateGranularly();
+    if (errors.isNotEmpty) {
+      final reduceMotion = MediaQuery.disableAnimationsOf(context);
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted || _step != 1 || !errors.first.mounted) return;
+        Scrollable.ensureVisible(
+          errors.first.context,
+          alignment: .15,
+          duration: reduceMotion
+              ? Duration.zero
+              : const Duration(milliseconds: 180),
+        );
+      });
+      return;
+    }
+    _showStep(2);
+  }
+
+  Future<void> _continueMonitoring() async {
+    if (_openingReadiness) return;
+    if (_validateSpeechTitle(_titleController.text) != null) {
+      _showStep(1);
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted && _step == 1) _formKey.currentState?.validate();
+      });
+      return;
+    }
     final settings = PracticeSettings(
       speechTitle: _titleController.text.trim(),
       speechContent: _speechContentController.text.trim().isEmpty
@@ -128,7 +219,9 @@ class _PracticeSetupScreenState extends State<PracticeSetupScreen> {
           : _speechContentController.text.trim(),
       referenceDocumentName: _referenceDocumentName,
       speechType: _speechType!,
-      languageMode: _languageMode!,
+      // Preserve the existing Hive field as recognition configuration, not
+      // as a claim that the actual spoken language was identified as English.
+      languageMode: 'Automatic',
       selectedDuration: _duration!,
       monitorBodyLanguage: _body,
       monitorCameraAttention: _cameraAttention,
@@ -137,13 +230,20 @@ class _PracticeSetupScreenState extends State<PracticeSetupScreen> {
       enableLiveFeedback: _live,
     );
     AppStateScope.of(context, listen: false).setCurrentSetup(settings);
-    Navigator.of(
-      context,
-    ).push(MaterialPageRoute<void>(builder: (_) => const DeviceCheckScreen()));
+    setState(() => _openingReadiness = true);
+    try {
+      await Navigator.of(context).push(
+        _practiceReadinessRoute(context, (_) => const DeviceCheckScreen()),
+      );
+    } finally {
+      if (mounted) setState(() => _openingReadiness = false);
+    }
   }
 
   bool get _requiresReferenceScript =>
       _speechType == 'Prepared' || _speechType == 'Persuasive';
+
+  bool get _isRepeatAttempt => widget.initialSession != null;
 
   void _selectSpeechType(String value) {
     setState(() {
@@ -194,304 +294,63 @@ class _PracticeSetupScreenState extends State<PracticeSetupScreen> {
 
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
-      appBar: AppBar(title: const Text('Practice Setup')),
-      body: SafeArea(
-        child: SingleChildScrollView(
-          child: PageFrame(
-            child: Form(
-              key: _formKey,
+    return PopScope(
+      canPop: _step == 1,
+      onPopInvokedWithResult: (didPop, _) {
+        if (!didPop && _step == 2 && !_openingReadiness) _showStep(1);
+      },
+      child: Scaffold(
+        appBar: AppBar(title: const Text('Practice Setup')),
+        body: SafeArea(
+          child: SingleChildScrollView(
+            controller: _stepScroll,
+            keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
+            child: PageFrame(
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  const Text(
-                    'Set up your rehearsal',
-                    style: TextStyle(
-                      color: navy,
-                      fontSize: 26,
-                      fontWeight: FontWeight.w900,
-                    ),
-                  ),
-                  const SizedBox(height: 7),
-                  const Text(
-                    'Choose the settings that match what you want to practice.',
-                    style: TextStyle(
-                      color: Color(0xFF617085),
-                      fontSize: 15,
-                      height: 1.4,
-                    ),
-                  ),
-                  const SizedBox(height: 26),
-                  TextFormField(
-                    key: const Key('speech_title'),
-                    controller: _titleController,
-                    textInputAction: TextInputAction.next,
-                    decoration: const InputDecoration(
-                      labelText: 'Speech title',
-                      hintText: 'e.g. Environmental Awareness Speech',
-                      prefixIcon: Icon(Icons.title_rounded),
-                    ),
-                    validator: (value) {
-                      if (value == null || value.trim().isEmpty) {
-                        return 'Please enter a speech title.';
-                      }
-                      return null;
-                    },
-                  ),
-                  const SizedBox(height: 16),
-                  _DropdownField(
-                    key: const Key('speech_type'),
-                    label: 'Speech type',
-                    hint: 'Select speech type',
-                    icon: Icons.category_outlined,
-                    value: _speechType,
-                    items: _speechTypes,
-                    onChanged: _selectSpeechType,
-                  ),
-                  if (_requiresReferenceScript) ...[
-                    const SizedBox(height: 16),
-                    Card(
-                      margin: EdgeInsets.zero,
-                      child: Padding(
-                        padding: const EdgeInsets.all(16),
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            const Text(
-                              'Reference script',
-                              style: TextStyle(
-                                color: navy,
-                                fontSize: 16,
-                                fontWeight: FontWeight.w800,
-                              ),
-                            ),
-                            const SizedBox(height: 5),
-                            const Text(
-                              'Upload a prepared document, or type or paste '
-                              'the script you will rehearse below.',
-                              style: TextStyle(
-                                color: Color(0xFF617085),
-                                fontSize: 13,
-                                height: 1.4,
-                              ),
-                            ),
-                            const SizedBox(height: 12),
-                            if (_referenceDocumentName == null)
-                              OutlinedButton.icon(
-                                key: const Key('choose_speech_document'),
-                                onPressed: _isExtractingDocument
-                                    ? null
-                                    : _chooseSpeechDocument,
-                                icon: _isExtractingDocument
-                                    ? const SizedBox(
-                                        width: 18,
-                                        height: 18,
-                                        child: CircularProgressIndicator(
-                                          strokeWidth: 2,
-                                        ),
-                                      )
-                                    : const Icon(Icons.upload_file_rounded),
-                                label: Text(
-                                  _isExtractingDocument
-                                      ? 'Reading document...'
-                                      : 'Choose PDF, DOCX, or TXT',
-                                ),
-                              )
-                            else
-                              Container(
-                                width: double.infinity,
-                                padding: const EdgeInsets.symmetric(
-                                  horizontal: 12,
-                                  vertical: 10,
-                                ),
-                                decoration: BoxDecoration(
-                                  color: accentTeal.withValues(alpha: .08),
-                                  borderRadius: BorderRadius.circular(12),
-                                  border: Border.all(
-                                    color: accentTeal.withValues(alpha: .25),
-                                  ),
-                                ),
-                                child: Row(
-                                  children: [
-                                    const Icon(
-                                      Icons.description_outlined,
-                                      color: accentTeal,
-                                    ),
-                                    const SizedBox(width: 10),
-                                    Expanded(
-                                      child: Text(
-                                        _referenceDocumentName!,
-                                        maxLines: 1,
-                                        overflow: TextOverflow.ellipsis,
-                                        style: const TextStyle(
-                                          color: navy,
-                                          fontWeight: FontWeight.w700,
-                                        ),
-                                      ),
-                                    ),
-                                    IconButton(
-                                      key: const Key('replace_speech_document'),
-                                      tooltip: 'Replace document',
-                                      onPressed: _isExtractingDocument
-                                          ? null
-                                          : _chooseSpeechDocument,
-                                      icon: const Icon(
-                                        Icons.swap_horiz_rounded,
-                                      ),
-                                    ),
-                                    IconButton(
-                                      key: const Key('remove_speech_document'),
-                                      tooltip: 'Remove document',
-                                      onPressed: _isExtractingDocument
-                                          ? null
-                                          : _removeSpeechDocument,
-                                      icon: const Icon(Icons.close_rounded),
-                                    ),
-                                  ],
-                                ),
-                              ),
-                            const SizedBox(height: 12),
-                            TextFormField(
-                              key: const Key('speech_content'),
-                              controller: _speechContentController,
-                              minLines: 4,
-                              maxLines: 8,
-                              textCapitalization: TextCapitalization.sentences,
-                              decoration: const InputDecoration(
-                                labelText: 'Reference script text',
-                                hintText:
-                                    'Type, paste, or upload your speech script',
-                                helperText:
-                                    'Uploaded text can be corrected before continuing.',
-                                alignLabelWithHint: true,
-                              ),
-                              validator: (value) {
-                                if (value == null || value.trim().isEmpty) {
-                                  return 'Please type, paste, or upload your reference script.';
-                                }
-                                if (value.trim().length >
-                                    ScriptComparisonService.maxTextCharacters) {
-                                  return 'The reference script is too long.';
-                                }
-                                return null;
-                              },
-                            ),
-                          ],
-                        ),
-                      ),
-                    ),
-                  ] else if (_speechType == 'Impromptu') ...[
-                    const SizedBox(height: 12),
-                    const InfoBanner(
-                      icon: Icons.bolt_rounded,
-                      title: 'No script needed',
-                      message:
-                          'Impromptu rehearsal continues without a reference script.',
-                      color: accentTeal,
-                    ),
-                  ],
-                  const SizedBox(height: 16),
-                  _DropdownField(
-                    key: const Key('language_mode'),
-                    label: 'Language mode',
-                    hint: 'Select language mode',
-                    icon: Icons.translate_rounded,
-                    value: _languageMode,
-                    items: _languages,
-                    onChanged: (value) => setState(() => _languageMode = value),
-                  ),
-                  const SizedBox(height: 16),
-                  _DropdownField(
-                    key: const Key('duration'),
-                    label: 'Target duration',
-                    hint: 'Select target duration',
-                    icon: Icons.timer_outlined,
-                    value: _duration,
-                    items: _durations,
-                    onChanged: (value) => setState(() => _duration = value),
-                  ),
-                  const SizedBox(height: 26),
-                  const SectionHeader('Detection settings'),
-                  const SizedBox(height: 6),
-                  const Text(
-                    'Choose what to monitor during rehearsal.',
-                    style: TextStyle(color: Color(0xFF617085), fontSize: 13),
-                  ),
-                  const SizedBox(height: 12),
-                  Card(
-                    child: Column(
-                      children: [
-                        SwitchListTile(
-                          key: const Key('body_monitoring'),
-                          title: const Text('Posture monitoring'),
-                          subtitle: const Text('Upper-body posture and stance'),
-                          secondary: const Icon(
-                            Icons.accessibility_new_rounded,
-                          ),
-                          value: _body,
-                          onChanged: (value) => setState(() => _body = value),
-                        ),
-                        const Divider(height: 1, indent: 16, endIndent: 16),
-                        SwitchListTile(
-                          key: const Key('camera_attention_monitoring'),
-                          title: const Text('Camera-facing attention'),
-                          subtitle: const Text(
-                            'Estimated head direction, not eye contact (Android)',
-                          ),
-                          secondary: const Icon(Icons.visibility_outlined),
-                          value: _cameraAttention,
-                          onChanged: (value) =>
-                              setState(() => _cameraAttention = value),
-                        ),
-                        const Divider(height: 1, indent: 16, endIndent: 16),
-                        SwitchListTile(
-                          key: const Key('filler_monitoring'),
-                          title: const Text('Filler-word monitoring'),
-                          subtitle: const Text('Selected localized fillers'),
-                          secondary: const Icon(Icons.chat_bubble_outline),
-                          value: _fillers,
-                          onChanged: (value) =>
-                              setState(() => _fillers = value),
-                        ),
-                        const Divider(height: 1, indent: 16, endIndent: 16),
-                        SwitchListTile(
-                          key: const Key('pace_monitoring'),
-                          title: const Text('Speaking-pace monitoring'),
-                          subtitle: const Text(
-                            'Transcript-based speaking pace',
-                          ),
-                          secondary: const Icon(Icons.speed_rounded),
-                          value: _pace,
-                          onChanged: (value) => setState(() => _pace = value),
-                        ),
-                        const Divider(height: 1, indent: 16, endIndent: 16),
-                        SwitchListTile(
-                          key: const Key('setup_live_feedback'),
-                          title: const Text('Live feedback'),
-                          subtitle: const Text('Subtle coaching alerts'),
-                          secondary: const Icon(
-                            Icons.tips_and_updates_outlined,
-                          ),
-                          value: _live,
-                          onChanged: (value) => setState(() => _live = value),
-                        ),
-                      ],
-                    ),
+                  PracticeStepIndicator(step: _step),
+                  const SizedBox(height: 24),
+                  FadeTransition(
+                    opacity: Tween<double>(
+                      begin: .85,
+                      end: 1,
+                    ).animate(_stepAnimation),
+                    child: _step == 1
+                        ? _speechDetails(context)
+                        : _monitoringPreferences(context),
                   ),
                   const SizedBox(height: 24),
                   Row(
                     children: [
                       Expanded(
                         child: OutlinedButton(
-                          onPressed: () => Navigator.of(context).maybePop(),
-                          child: const Text('Cancel'),
+                          key: const Key('setup_back'),
+                          onPressed: _openingReadiness
+                              ? null
+                              : () {
+                                  if (_step == 2) {
+                                    _showStep(1);
+                                  } else {
+                                    Navigator.of(context).maybePop();
+                                  }
+                                },
+                          child: const Text('Back'),
                         ),
                       ),
                       const SizedBox(width: 12),
                       Expanded(
                         child: FilledButton(
-                          key: const Key('setup_continue'),
-                          onPressed: _continue,
+                          key: Key(
+                            _step == 1
+                                ? 'setup_details_continue'
+                                : 'setup_continue',
+                          ),
+                          onPressed: _isExtractingDocument || _openingReadiness
+                              ? null
+                              : _step == 1
+                              ? _continueDetails
+                              : _continueMonitoring,
                           child: const Text('Continue'),
                         ),
                       ),
@@ -505,6 +364,301 @@ class _PracticeSetupScreenState extends State<PracticeSetupScreen> {
       ),
     );
   }
+
+  Widget _speechDetails(BuildContext context) => Form(
+    key: _formKey,
+    child: Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(
+          'Speech Details',
+          style: Theme.of(context).textTheme.headlineMedium,
+        ),
+        const SizedBox(height: 6),
+        Text(
+          _isRepeatAttempt
+              ? 'Your original speech details are locked. Choose the target duration for this attempt.'
+              : 'Tell us what you want to rehearse.',
+          style: const TextStyle(color: mutedText),
+        ),
+        const SizedBox(height: 20),
+        TextFormField(
+          key: const Key('speech_title'),
+          controller: _titleController,
+          readOnly: _isRepeatAttempt,
+          textInputAction: TextInputAction.next,
+          autovalidateMode: AutovalidateMode.onUserInteraction,
+          decoration: const InputDecoration(
+            labelText: 'Speech title',
+            hintText: 'e.g. Environmental Awareness Speech',
+            prefixIcon: Icon(Icons.title_rounded),
+            errorMaxLines: 5,
+          ),
+          validator: _validateSpeechTitle,
+        ),
+        const SizedBox(height: 16),
+        _DropdownField(
+          key: const Key('speech_type'),
+          label: 'Speech type',
+          hint: 'Select speech type',
+          icon: Icons.category_outlined,
+          value: _speechType,
+          items: _speechTypes,
+          readOnly: _isRepeatAttempt,
+          onChanged: _selectSpeechType,
+        ),
+        if (_requiresReferenceScript) ...[
+          const SizedBox(height: 16),
+          Card(
+            margin: EdgeInsets.zero,
+            child: Padding(
+              padding: const EdgeInsets.all(16),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  const Text(
+                    'Reference script',
+                    style: TextStyle(
+                      color: navy,
+                      fontSize: 16,
+                      fontWeight: FontWeight.w800,
+                    ),
+                  ),
+                  const SizedBox(height: 5),
+                  Text(
+                    _isRepeatAttempt
+                        ? 'The saved reference script will be used for this attempt.'
+                        : 'Upload a prepared document, or type or paste the script you will rehearse below.',
+                    style: const TextStyle(
+                      color: Color(0xFF617085),
+                      fontSize: 13,
+                      height: 1.4,
+                    ),
+                  ),
+                  const SizedBox(height: 12),
+                  if (_referenceDocumentName == null && !_isRepeatAttempt)
+                    OutlinedButton.icon(
+                      key: const Key('choose_speech_document'),
+                      onPressed: _isExtractingDocument
+                          ? null
+                          : _chooseSpeechDocument,
+                      icon:
+                          _isExtractingDocument &&
+                              !MediaQuery.disableAnimationsOf(context)
+                          ? const SizedBox(
+                              width: 18,
+                              height: 18,
+                              child: CircularProgressIndicator(strokeWidth: 2),
+                            )
+                          : const Icon(Icons.upload_file_rounded),
+                      label: Text(
+                        _isExtractingDocument
+                            ? 'Reading document...'
+                            : 'Choose PDF, DOCX, or TXT',
+                      ),
+                    )
+                  else if (_referenceDocumentName != null)
+                    Container(
+                      width: double.infinity,
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 12,
+                        vertical: 10,
+                      ),
+                      decoration: BoxDecoration(
+                        color: accentTeal.withValues(alpha: .08),
+                        borderRadius: BorderRadius.circular(12),
+                        border: Border.all(
+                          color: accentTeal.withValues(alpha: .25),
+                        ),
+                      ),
+                      child: Row(
+                        children: [
+                          const Icon(
+                            Icons.description_outlined,
+                            color: accentTeal,
+                          ),
+                          const SizedBox(width: 10),
+                          Expanded(
+                            child: Text(
+                              _referenceDocumentName!,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: const TextStyle(
+                                color: navy,
+                                fontWeight: FontWeight.w700,
+                              ),
+                            ),
+                          ),
+                          if (!_isRepeatAttempt)
+                            IconButton(
+                              key: const Key('replace_speech_document'),
+                              tooltip: 'Replace document',
+                              onPressed: _isExtractingDocument
+                                  ? null
+                                  : _chooseSpeechDocument,
+                              icon: const Icon(Icons.swap_horiz_rounded),
+                            ),
+                          if (!_isRepeatAttempt)
+                            IconButton(
+                              key: const Key('remove_speech_document'),
+                              tooltip: 'Remove document',
+                              onPressed: _isExtractingDocument
+                                  ? null
+                                  : _removeSpeechDocument,
+                              icon: const Icon(Icons.close_rounded),
+                            ),
+                        ],
+                      ),
+                    ),
+                  const SizedBox(height: 12),
+                  TextFormField(
+                    key: const Key('speech_content'),
+                    controller: _speechContentController,
+                    readOnly: _isRepeatAttempt,
+                    minLines: 4,
+                    maxLines: 8,
+                    textCapitalization: TextCapitalization.sentences,
+                    decoration: InputDecoration(
+                      labelText: 'Reference script text',
+                      hintText: 'Type, paste, or upload your speech script',
+                      helperText: _isRepeatAttempt
+                          ? 'Read-only reference script'
+                          : 'Uploaded text can be corrected before continuing.',
+                      helperMaxLines: 3,
+                      alignLabelWithHint: true,
+                    ),
+                    validator: (value) {
+                      if (value == null || value.trim().isEmpty) {
+                        return _isRepeatAttempt
+                            ? 'Saved reference script unavailable. Start a new topic with a reference script.'
+                            : 'Please type, paste, or upload your reference script.';
+                      }
+                      if (value.trim().length >
+                          ScriptComparisonService.maxTextCharacters) {
+                        return 'The reference script is too long.';
+                      }
+                      return null;
+                    },
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ] else if (_speechType == 'Impromptu') ...[
+          const SizedBox(height: 12),
+          const InfoBanner(
+            icon: Icons.bolt_rounded,
+            title: 'No script needed',
+            message:
+                'Impromptu rehearsal continues without a reference script.',
+            color: accentTeal,
+          ),
+        ],
+        const SizedBox(height: 16),
+        const InfoBanner(
+          key: Key('automatic_language_notice'),
+          icon: Icons.translate_rounded,
+          title: 'Speech delivery: English',
+          message:
+              'Language recognition: Automatic. Filipino and Bisaya expressions can still be recognized.',
+        ),
+        const SizedBox(height: 16),
+        _DropdownField(
+          key: const Key('duration'),
+          label: 'Target duration',
+          hint: 'Select target duration',
+          icon: Icons.timer_outlined,
+          value: _duration,
+          items: _durations,
+          onChanged: (value) => setState(() => _duration = value),
+        ),
+      ],
+    ),
+  );
+
+  Widget _monitoringPreferences(BuildContext context) => Column(
+    crossAxisAlignment: CrossAxisAlignment.start,
+    children: [
+      Text(
+        'Monitoring Preferences',
+        style: Theme.of(context).textTheme.headlineMedium,
+      ),
+      const SizedBox(height: 6),
+      const Text(
+        'Choose the delivery measurements you want to review after rehearsal.',
+        style: TextStyle(color: mutedText),
+      ),
+      const SizedBox(height: 18),
+      Card(
+        child: Column(
+          children: [
+            SwitchListTile(
+              key: const Key('pace_monitoring'),
+              title: const Text('Speaking pace'),
+              subtitle: const Text('Transcript-based words per minute'),
+              secondary: const Icon(Icons.speed_rounded, color: primaryBlue),
+              value: _pace,
+              onChanged: (value) => setState(() => _pace = value),
+            ),
+            const Divider(height: 1, indent: 16, endIndent: 16),
+            SwitchListTile(
+              key: const Key('filler_monitoring'),
+              title: const Text('Filler words'),
+              subtitle: const Text('Selected localized filler expressions'),
+              secondary: const Icon(
+                Icons.chat_bubble_outline,
+                color: primaryBlue,
+              ),
+              value: _fillers,
+              onChanged: (value) => setState(() => _fillers = value),
+            ),
+            const Divider(height: 1, indent: 16, endIndent: 16),
+            SwitchListTile(
+              key: const Key('body_monitoring'),
+              title: const Text('Posture'),
+              subtitle: const Text('Upper-body posture and stance'),
+              secondary: const Icon(
+                Icons.accessibility_new_rounded,
+                color: primaryBlue,
+              ),
+              value: _body,
+              onChanged: (value) => setState(() => _body = value),
+            ),
+            const Divider(height: 1, indent: 16, endIndent: 16),
+            SwitchListTile(
+              key: const Key('camera_attention_monitoring'),
+              title: const Text('Camera-facing orientation'),
+              subtitle: const Text('Estimated head direction (Android)'),
+              secondary: const Icon(Icons.face_outlined, color: primaryBlue),
+              value: _cameraAttention,
+              onChanged: (value) => setState(() => _cameraAttention = value),
+            ),
+          ],
+        ),
+      ),
+      const SizedBox(height: 16),
+      Card(
+        child: SwitchListTile(
+          key: const Key('setup_live_feedback'),
+          title: const Text('Live feedback'),
+          subtitle: const Text('Optional coaching alerts during rehearsal'),
+          secondary: const Icon(
+            Icons.tips_and_updates_outlined,
+            color: accentTeal,
+          ),
+          value: _live,
+          onChanged: (value) => setState(() => _live = value),
+        ),
+      ),
+      const SizedBox(height: 12),
+      const InfoBanner(
+        icon: Icons.info_outline,
+        title: 'Final report',
+        message:
+            'Turning off live feedback does not turn off your selected final measurements. Live speech feedback requires internet.',
+      ),
+    ],
+  );
 }
 
 class _DropdownField extends StatelessWidget {
@@ -516,6 +670,7 @@ class _DropdownField extends StatelessWidget {
     required this.value,
     required this.items,
     required this.onChanged,
+    this.readOnly = false,
   });
 
   final String label;
@@ -524,24 +679,71 @@ class _DropdownField extends StatelessWidget {
   final String? value;
   final List<String> items;
   final ValueChanged<String> onChanged;
+  final bool readOnly;
 
   @override
   Widget build(BuildContext context) {
     return DropdownButtonFormField<String>(
       initialValue: value,
       isExpanded: true,
+      isDense: false,
+      itemHeight: null,
+      dropdownColor: surface,
+      iconEnabledColor: mutedText,
+      iconDisabledColor: mutedText,
+      icon: Icon(readOnly ? Icons.lock_outline_rounded : Icons.arrow_drop_down),
+      style: const TextStyle(
+        color: Colors.black,
+        fontSize: 16,
+        height: 1.3,
+        fontWeight: FontWeight.w600,
+      ),
+      hint: Text(hint, style: const TextStyle(color: mutedText, fontSize: 14)),
       decoration: InputDecoration(
         labelText: label,
-        hintText: hint,
+        floatingLabelBehavior: FloatingLabelBehavior.always,
+        filled: true,
+        fillColor: surface,
+        contentPadding: const EdgeInsets.symmetric(
+          horizontal: 16,
+          vertical: 12,
+        ),
         prefixIcon: Icon(icon),
       ),
+      // Menu items have touch-friendly padding; selected values use their
+      // own unpadded layout so the closed field cannot clip its text.
+      selectedItemBuilder: (context) => [
+        for (final item in items)
+          Align(
+            alignment: Alignment.centerLeft,
+            child: Text(
+              item,
+              key: ValueKey('setup_selected_$item'),
+              style: const TextStyle(color: Colors.black),
+            ),
+          ),
+      ],
       items: items
-          .map((item) => DropdownMenuItem(value: item, child: Text(item)))
+          .map(
+            (item) => DropdownMenuItem(
+              value: item,
+              child: Padding(
+                padding: const EdgeInsets.symmetric(vertical: 8),
+                child: Text(item, maxLines: 2, overflow: TextOverflow.ellipsis),
+              ),
+            ),
+          )
           .toList(),
-      onChanged: (value) {
-        if (value != null) onChanged(value);
-      },
-      validator: (value) => value == null ? 'Please choose $label.' : null,
+      onChanged: readOnly
+          ? null
+          : (value) {
+              if (value != null) onChanged(value);
+            },
+      validator: (value) => value == null
+          ? (readOnly
+                ? 'Saved $label is unavailable. Start a new topic.'
+                : 'Please choose $label.')
+          : null,
     );
   }
 }
@@ -618,7 +820,7 @@ class _DeviceCheckScreenState extends State<DeviceCheckScreen> {
   }
 
   Future<void> _recheck() async {
-    if (_checking) return;
+    if (!mounted || _checking) return;
     setState(() {
       _checking = true;
       _activeCheck = 0;
@@ -753,7 +955,7 @@ class _DeviceCheckScreenState extends State<DeviceCheckScreen> {
             if (setup.monitorFillers) 'Filler words',
             if (setup.monitorPace) 'Speaking pace',
             if (setup.monitorBodyLanguage) 'Posture',
-            if (setup.monitorCameraAttention) 'Head direction',
+            if (setup.monitorCameraAttention) 'Camera-facing orientation',
           ];
     return Scaffold(
       appBar: AppBar(title: const Text('Device Check')),
@@ -763,13 +965,11 @@ class _DeviceCheckScreenState extends State<DeviceCheckScreen> {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                const Text(
-                  'You’re almost ready',
-                  style: TextStyle(
-                    color: navy,
-                    fontSize: 26,
-                    fontWeight: FontWeight.w900,
-                  ),
+                const PracticeStepIndicator(step: 3),
+                const SizedBox(height: 24),
+                Text(
+                  'Readiness Check',
+                  style: Theme.of(context).textTheme.headlineMedium,
                 ),
                 const SizedBox(height: 7),
                 Text(
@@ -812,6 +1012,13 @@ class _DeviceCheckScreenState extends State<DeviceCheckScreen> {
                       (!_checking && _internetAvailable == null),
                   isPending: _checking && _activeCheck < 2,
                   isSuccessful: _internetAvailable != false,
+                ),
+                const SizedBox(height: 12),
+                const InfoBanner(
+                  icon: Icons.volume_down_outlined,
+                  title: 'Ambient noise check',
+                  message:
+                      'The camera preview will automatically check background noise before you start recording.',
                 ),
                 if (_cameraAvailable == false ||
                     _microphoneAvailable == false) ...[
@@ -891,8 +1098,9 @@ class _DeviceCheckScreenState extends State<DeviceCheckScreen> {
                           }
                           final timing = AppTimingScope.of(context);
                           Navigator.of(context).push(
-                            MaterialPageRoute<void>(
-                              builder: (_) => RehearsalScreen(
+                            _practiceReadinessRoute(
+                              context,
+                              (_) => RehearsalScreen(
                                 rehearsalClock: timing.rehearsalClockFactory
                                     ?.call(),
                                 internetConnectivity: _internetConnectivity,
@@ -910,7 +1118,7 @@ class _DeviceCheckScreenState extends State<DeviceCheckScreen> {
                   label: Text(
                     widget.returnToPreview
                         ? 'Back to Preview'
-                        : 'Camera Preview',
+                        : 'Continue to preview',
                   ),
                   style: FilledButton.styleFrom(
                     minimumSize: const Size(double.infinity, 54),
@@ -1024,6 +1232,8 @@ class _ReadinessCard extends StatelessWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
+          const PracticeStepIndicator(step: 3, dark: true),
+          const SizedBox(height: 14),
           const Text(
             'Get comfortable before you begin',
             style: TextStyle(
@@ -1040,7 +1250,7 @@ class _ReadinessCard extends StatelessWidget {
           const SizedBox(height: 10),
           const Text(
             'Rehearsal has not started. Noise samples are not saved or uploaded.',
-            style: TextStyle(color: accentTeal, fontSize: 12),
+            style: TextStyle(color: cyanAccent, fontSize: 12),
           ),
           const SizedBox(height: 12),
           _AmbientNoiseStatus(checking: noiseChecking, result: noiseResult),
@@ -1081,7 +1291,7 @@ class _ReadinessCard extends StatelessWidget {
             key: const Key('ready_rehearsal'),
             onPressed: busy || !_devicesReady ? null : onReady,
             style: FilledButton.styleFrom(
-              backgroundColor: accentTeal,
+              backgroundColor: cyanAccent,
               foregroundColor: navy,
               minimumSize: const Size(double.infinity, 52),
             ),
@@ -1128,20 +1338,35 @@ class _ReadinessIssue extends StatelessWidget {
         borderRadius: BorderRadius.circular(14),
         border: Border.all(color: errorRed.withValues(alpha: .45)),
       ),
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Icon(icon, color: const Color(0xFFFF9A94), size: 21),
-          const SizedBox(width: 9),
-          Expanded(
-            child: Text(
-              message,
-              style: const TextStyle(color: Color(0xFFF2F6FA), height: 1.35),
-            ),
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Icon(icon, color: const Color(0xFFFF9A94), size: 21),
+              const SizedBox(width: 9),
+              Expanded(
+                child: Text(
+                  message,
+                  style: const TextStyle(
+                    color: Color(0xFFF2F6FA),
+                    height: 1.35,
+                  ),
+                ),
+              ),
+            ],
           ),
           if (actionLabel != null) ...[
-            const SizedBox(width: 6),
-            TextButton(onPressed: onAction, child: Text(actionLabel!)),
+            const SizedBox(height: 4),
+            Align(
+              alignment: Alignment.centerRight,
+              child: TextButton(
+                onPressed: onAction,
+                style: TextButton.styleFrom(foregroundColor: cyanAccent),
+                child: Text(actionLabel!),
+              ),
+            ),
           ],
         ],
       ),
@@ -1179,8 +1404,8 @@ class _AmbientNoiseStatus extends StatelessWidget {
               result?.message ?? 'Check your surroundings before starting.',
           };
     final color = firstCheck || level == AmbientNoiseLevel.quiet
-        ? accentTeal
-        : warningOrange;
+        ? cyanAccent
+        : const Color(0xFFFFC178);
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
@@ -1350,11 +1575,7 @@ class _RehearsalScreenState extends State<RehearsalScreen> {
   Timer? _noiseRefreshTimer;
   final _microphoneLevel = ValueNotifier<double>(0);
   StreamSubscription<double>? _levelSubscription;
-  final _transcriptionService = GroqTranscriptionService.finalRecording(
-    apiKey: AppConfig.groqApiKey,
-    model: AppConfig.finalTranscriptionModel,
-    enableContextPrompt: AppConfig.transcriptionContextEnabled,
-  );
+  final _transcriptionService = AppConfig.createTranscriber(live: false);
   String? _alert;
   String? _performanceAlert;
   Color _alertColor = primaryBlue;
@@ -1637,22 +1858,12 @@ class _RehearsalScreenState extends State<RehearsalScreen> {
     await _cancelMicrophoneLevelUpdates();
     if (!mounted || _leaving) return;
     _microphoneLevel.value = 0;
-    // An injected transcriber is used by deterministic widget tests. Normal
-    // app runs still require GROQ_API_KEY before recording can begin.
-    if (!AppConfig.hasGroqApiKey && widget.liveTranscriptionService == null) {
-      const message = 'Groq transcription is not configured on this device.';
-      if (!mounted) return;
-      setState(() {
-        _recording = false;
-        _audioRecordingError = message;
-      });
-      _showAlert(message, errorRed, icon: Icons.cloud_off_outlined);
-      return;
-    }
     try {
       final setup = AppStateScope.of(context, listen: false).currentSetup!;
       final useLiveChunks =
           setup.enableLiveFeedback &&
+          (AppConfig.hasTranscriptionKey ||
+              widget.liveTranscriptionService != null) &&
           (setup.monitorFillers || setup.monitorPace);
       await _audioRecorder.start(enableLiveChunks: useLiveChunks);
       if (!mounted || _leaving) return;
@@ -1680,6 +1891,14 @@ class _RehearsalScreenState extends State<RehearsalScreen> {
         _microphoneEnabled = true;
         _audioRecordingError = null;
       });
+      if (!AppConfig.hasTranscriptionKey &&
+          widget.liveTranscriptionService == null) {
+        _showAlert(
+          'Speech transcription is not configured. Visual analysis can still continue.',
+          warningOrange,
+          icon: Icons.cloud_off_outlined,
+        );
+      }
     } on AudioRecordingException catch (error) {
       if (!mounted) return;
       setState(() {
@@ -1715,10 +1934,7 @@ class _RehearsalScreenState extends State<RehearsalScreen> {
       final setup = AppStateScope.of(context, listen: false).currentSetup!;
       final transcriber =
           widget.liveTranscriptionService ??
-          GroqTranscriptionService.liveFeedback(
-            apiKey: AppConfig.groqApiKey,
-            enableContextPrompt: AppConfig.transcriptionContextEnabled,
-          );
+          AppConfig.createTranscriber(live: true);
       void onFiller(String word) {
         if (!mounted ||
             !_hasStarted ||
@@ -1835,17 +2051,20 @@ class _RehearsalScreenState extends State<RehearsalScreen> {
         icon: Icons.timer_outlined,
       );
     }
-    if (remaining == 0 && !_endDialogOpen) {
+    if (remaining == 0) {
+      if (_endDialogOpen) {
+        Navigator.of(context, rootNavigator: true).pop(false);
+      }
       _finishRehearsal();
     }
   }
 
   int? _parseTargetDuration(String? selectedDuration) {
-    if (selectedDuration == null || selectedDuration == 'No fixed duration') {
-      return null;
-    }
-    final minutes = int.tryParse(selectedDuration.split(' ').first);
-    return minutes == null ? null : minutes * 60;
+    final minutes = int.tryParse((selectedDuration ?? '').split(' ').first);
+    // Older runtime settings may contain the removed unlimited option.
+    // Limit those rehearsals without modifying saved preferences or history.
+    if (minutes == null || minutes <= 0) return 15 * 60;
+    return minutes.clamp(1, 15) * 60;
   }
 
   void _showAlert(
@@ -2271,42 +2490,6 @@ class _RehearsalScreenState extends State<RehearsalScreen> {
     } finally {
       if (generation == _postureGeneration) _postureFrameGate.complete();
     }
-  }
-
-  // Reserved for the future recording control. The current UI intentionally
-  // exposes only camera and microphone on/off controls.
-  // ignore: unused_element
-  Future<void> _toggleRecording() async {
-    if (!_cameraReady || _cameraController == null) {
-      await _prepareCamera();
-    }
-
-    if (!_cameraReady || _cameraController == null) {
-      _showAlert(
-        'Please allow camera and microphone access before recording.',
-        errorRed,
-      );
-      return;
-    }
-
-    if (!_recording) {
-      try {
-        await _cameraController!.startVideoRecording();
-        _showAlert('Recording started', successGreen);
-      } catch (_) {
-        _showAlert('Failed to start recording.', errorRed);
-        return;
-      }
-    } else {
-      try {
-        await _cameraController!.stopVideoRecording();
-        _showAlert('Recording saved locally.', successGreen);
-      } catch (_) {
-        _showAlert('Failed to stop recording.', errorRed);
-      }
-    }
-
-    setState(() => _recording = !_recording);
   }
 
   Future<void> _toggleMicrophone() async {
@@ -2810,11 +2993,15 @@ class _RehearsalScreenState extends State<RehearsalScreen> {
     );
     state.setCurrentReport(session);
     if (!mounted) return;
-    Navigator.of(context).pushReplacement(
-      MaterialPageRoute<void>(
-        builder: (_) =>
-            AnalyzingScreen(transcriptionErrorMessage: transcriptionError),
+    // A completed attempt must not return to its stale device-check, preview
+    // or setup pages when the student presses Back from the report.
+    final rehearsalRoute = ModalRoute.of(context);
+    Navigator.of(context).pushAndRemoveUntil(
+      _practiceReadinessRoute(
+        context,
+        (_) => AnalyzingScreen(transcriptionErrorMessage: transcriptionError),
       ),
+      (route) => route.isFirst && route != rehearsalRoute,
     );
   }
 
@@ -2863,16 +3050,31 @@ class _RehearsalScreenState extends State<RehearsalScreen> {
     final minutes = (displayedSeconds ~/ 60).toString().padLeft(2, '0');
     final seconds = (displayedSeconds % 60).toString().padLeft(2, '0');
     final livePaceEnabled = setup.enableLiveFeedback && setup.monitorPace;
+    final transcriptionConfigured =
+        AppConfig.hasTranscriptionKey ||
+        widget.liveTranscriptionService != null;
     final paceValue = !setup.monitorPace
         ? 'Off'
         : livePaceEnabled
-        ? (_livePaceLabel == null ? 'Listening...' : 'Pace: $_livePaceLabel')
+        ? (!_microphoneEnabled
+              ? 'Mic off'
+              : !transcriptionConfigured || _audioRecordingError != null
+              ? 'Unavailable'
+              : _livePaceLabel == null
+              ? 'Listening...'
+              : 'Pace: $_livePaceLabel')
         : 'After session';
     final paceIsGood = livePaceEnabled
         ? _livePaceLabel == null || _livePaceLabel == 'Target'
         : false;
     final paceDescription = livePaceEnabled
-        ? (_livePaceWpm == null
+        ? (!_microphoneEnabled
+              ? 'Microphone muted'
+              : !transcriptionConfigured
+              ? 'Speech transcription is not configured'
+              : _audioRecordingError != null
+              ? 'Microphone recording unavailable'
+              : _livePaceWpm == null
               ? 'Analyzing recent speech'
               : '${_livePaceWpm!.toStringAsFixed(0)} WPM recent average')
         : 'Live pace is off; final WPM uses your full transcript';
@@ -2887,14 +3089,19 @@ class _RehearsalScreenState extends State<RehearsalScreen> {
         if (!didPop) _confirmEnd();
       },
       child: Scaffold(
-        backgroundColor: const Color(0xFF071526),
+        backgroundColor: navy,
         appBar: AppBar(
-          backgroundColor: const Color(0xFF071526),
+          backgroundColor: navy,
           foregroundColor: Colors.white,
+          systemOverlayStyle: darkSystemBars,
+          toolbarHeight: MediaQuery.textScalerOf(context).scale(1) > 1.3
+              ? 80
+              : 64,
           automaticallyImplyLeading: false,
           leading: !_hasStarted
               ? IconButton(
                   key: const Key('leave_readiness'),
+                  tooltip: 'Back to device check',
                   onPressed: _leavePreview,
                   icon: const Icon(Icons.arrow_back_rounded),
                 )
@@ -2922,293 +3129,409 @@ class _RehearsalScreenState extends State<RehearsalScreen> {
               Padding(
                 padding: const EdgeInsets.only(right: 16),
                 child: Center(
-                  child: Text(
-                    '$minutes:$seconds',
-                    key: const Key('rehearsal_timer'),
-                    style: const TextStyle(
-                      fontSize: 20,
-                      fontWeight: FontWeight.w800,
-                      fontFeatures: [FontFeature.tabularFigures()],
+                  child: Container(
+                    constraints: const BoxConstraints(maxWidth: 116),
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 12,
+                      vertical: 5,
+                    ),
+                    decoration: BoxDecoration(
+                      color: Colors.white.withValues(alpha: .09),
+                      borderRadius: BorderRadius.circular(12),
+                    ),
+                    child: FittedBox(
+                      fit: BoxFit.scaleDown,
+                      child: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Text(
+                            _targetDurationSeconds == null
+                                ? 'Elapsed'
+                                : 'Time left',
+                            style: const TextStyle(
+                              color: Colors.white70,
+                              fontSize: 11,
+                            ),
+                          ),
+                          Text(
+                            '$minutes:$seconds',
+                            key: const Key('rehearsal_timer'),
+                            style: const TextStyle(
+                              color: cyanAccent,
+                              fontSize: 21,
+                              fontWeight: FontWeight.w800,
+                              fontFeatures: [FontFeature.tabularFigures()],
+                            ),
+                          ),
+                        ],
+                      ),
                     ),
                   ),
                 ),
               ),
           ],
         ),
+        bottomNavigationBar: !_hasStarted
+            ? null
+            : Material(
+                color: navy,
+                child: SafeArea(
+                  top: false,
+                  child: Align(
+                    heightFactor: 1,
+                    child: ConstrainedBox(
+                      constraints: const BoxConstraints(maxWidth: 760),
+                      child: Padding(
+                        padding: const EdgeInsets.fromLTRB(16, 6, 16, 8),
+                        child: LayoutBuilder(
+                          builder: (context, constraints) {
+                            final media = _MediaControls(
+                              microphoneEnabled: _microphoneEnabled,
+                              cameraEnabled: _cameraEnabled,
+                              onMicrophonePressed:
+                                  _changingMicrophone || _ending || _restarting
+                                  ? null
+                                  : _toggleMicrophone,
+                              onCameraPressed: _ending || _restarting
+                                  ? null
+                                  : _toggleCamera,
+                            );
+                            final actions = Row(
+                              children: [
+                                Expanded(
+                                  child: OutlinedButton.icon(
+                                    key: const Key('restart_session'),
+                                    style: OutlinedButton.styleFrom(
+                                      foregroundColor: Colors.white,
+                                      side: const BorderSide(
+                                        color: Color(0xFF57718C),
+                                      ),
+                                    ),
+                                    onPressed:
+                                        _restarting ||
+                                            _ending ||
+                                            _changingMicrophone
+                                        ? null
+                                        : _confirmRestart,
+                                    icon: const Icon(Icons.refresh_rounded),
+                                    label: Text(
+                                      _restarting ? 'Restarting...' : 'Restart',
+                                    ),
+                                  ),
+                                ),
+                                const SizedBox(width: 12),
+                                Expanded(
+                                  child: FilledButton.icon(
+                                    key: const Key('end_session'),
+                                    style: FilledButton.styleFrom(
+                                      backgroundColor: errorRed,
+                                    ),
+                                    onPressed:
+                                        _restarting ||
+                                            _ending ||
+                                            _changingMicrophone
+                                        ? null
+                                        : _confirmEnd,
+                                    icon: const Icon(Icons.stop_rounded),
+                                    label: const Text('End Session'),
+                                  ),
+                                ),
+                              ],
+                            );
+                            return constraints.maxWidth >= 560 &&
+                                    MediaQuery.textScalerOf(context).scale(1) <=
+                                        1.3
+                                ? Row(
+                                    children: [
+                                      media,
+                                      const SizedBox(width: 16),
+                                      Expanded(child: actions),
+                                    ],
+                                  )
+                                : Column(
+                                    mainAxisSize: MainAxisSize.min,
+                                    children: [
+                                      media,
+                                      const SizedBox(height: 6),
+                                      actions,
+                                    ],
+                                  );
+                          },
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+              ),
         body: Stack(
           children: [
             SafeArea(
-              child: SingleChildScrollView(
-                child: PageFrame(
-                  maxWidth: 760,
-                  child: Column(
-                    children: [
-                      Center(
-                        child: ConstrainedBox(
-                          constraints: BoxConstraints(
-                            maxWidth: _cameraFrameWidth(context),
-                          ),
-                          child: Stack(
-                            clipBehavior: Clip.none,
-                            alignment: Alignment.bottomCenter,
-                            children: [
-                              Padding(
-                                padding: const EdgeInsets.only(bottom: 28),
-                                child: _CameraStage(
-                                  controller: _cameraController,
-                                  cameraReady: _cameraReady,
-                                  cameraEnabled: _cameraEnabled,
-                                  cameraStatus: _cameraStatus,
-                                  recording:
-                                      _hasStarted &&
-                                      _recording &&
-                                      !_restarting &&
-                                      !_ending,
-                                  feedback: LiveFeedbackOverlay(
-                                    enabled:
-                                        !_ending &&
-                                        !_paused &&
-                                        !_restarting &&
-                                        (!_hasStarted ||
-                                            setup.enableLiveFeedback),
-                                    visualEnabled:
-                                        _hasStarted && _cameraEnabled,
-                                    monitorBodyLanguage:
-                                        setup.monitorBodyLanguage,
-                                    monitorCameraAttention:
-                                        setup.monitorCameraAttention,
-                                    faceWarning: _faceWarning,
-                                    faceMissingWarning: _faceMissingWarning,
-                                    postureWarning: _postureWarning,
-                                    framingWarning: _framingWarning,
-                                    systemMessage: _alert,
-                                    systemColor: _alertColor,
-                                    systemIcon: _alertIcon,
-                                    temporaryMessage: _performanceAlert,
-                                    temporaryColor: warningOrange,
-                                    temporaryIcon:
-                                        Icons.chat_bubble_outline_rounded,
-                                  ),
-                                ),
+              child: LayoutBuilder(
+                builder: (context, viewport) {
+                  final aspectRatio =
+                      MediaQuery.orientationOf(context) == Orientation.landscape
+                      ? 16 / 9
+                      : 9 / 16;
+                  // Fit the preview above the fixed controls when there is room.
+                  // Very short viewports remain scrollable to preserve legibility.
+                  final previewWidth = _hasStarted
+                      ? ((viewport.maxHeight - 68).clamp(
+                                  220.0,
+                                  double.infinity,
+                                ) *
+                                aspectRatio)
+                            .clamp(200.0, _cameraFrameWidth(context))
+                            .toDouble()
+                      : _cameraFrameWidth(context);
+                  return SingleChildScrollView(
+                    child: PageFrame(
+                      maxWidth: 760,
+                      child: Column(
+                        children: [
+                          Center(
+                            child: ConstrainedBox(
+                              constraints: BoxConstraints(
+                                maxWidth: previewWidth,
                               ),
-                              if (_hasStarted)
-                                Positioned(
-                                  left: 12,
-                                  bottom: 48,
-                                  child: ValueListenableBuilder<double>(
-                                    valueListenable: _microphoneLevel,
-                                    builder: (context, level, child) =>
-                                        _MicrophoneLevelIndicator(
-                                          enabled:
-                                              _microphoneEnabled &&
-                                              _audioRecorder.hasStarted &&
-                                              !_ending,
-                                          level: level,
+                              child: Stack(
+                                clipBehavior: Clip.none,
+                                alignment: Alignment.bottomCenter,
+                                children: [
+                                  Padding(
+                                    padding: const EdgeInsets.only(bottom: 28),
+                                    child: _CameraStage(
+                                      controller: _cameraController,
+                                      cameraReady: _cameraReady,
+                                      cameraEnabled: _cameraEnabled,
+                                      cameraStatus: _cameraStatus,
+                                      recording:
+                                          _hasStarted &&
+                                          _recording &&
+                                          !_restarting &&
+                                          !_ending,
+                                      showFramingGuide:
+                                          !_hasStarted ||
+                                          setup.monitorBodyLanguage,
+                                      feedback: LiveFeedbackOverlay(
+                                        enabled:
+                                            !_ending &&
+                                            !_paused &&
+                                            !_restarting &&
+                                            (!_hasStarted ||
+                                                setup.enableLiveFeedback),
+                                        visualEnabled:
+                                            _hasStarted && _cameraEnabled,
+                                        monitorBodyLanguage:
+                                            setup.monitorBodyLanguage,
+                                        monitorCameraAttention:
+                                            setup.monitorCameraAttention,
+                                        faceWarning: _faceWarning,
+                                        faceMissingWarning: _faceMissingWarning,
+                                        postureWarning: _postureWarning,
+                                        framingWarning: _framingWarning,
+                                        systemMessage: _alert,
+                                        systemColor: _alertColor,
+                                        systemIcon: _alertIcon,
+                                        temporaryMessage: _performanceAlert,
+                                        temporaryColor: warningOrange,
+                                        temporaryIcon:
+                                            Icons.chat_bubble_outline_rounded,
+                                      ),
+                                    ),
+                                  ),
+                                  if (_hasStarted)
+                                    Positioned(
+                                      left: 12,
+                                      right: 12,
+                                      bottom: 48,
+                                      child: Align(
+                                        alignment: Alignment.centerLeft,
+                                        child: FittedBox(
+                                          fit: BoxFit.scaleDown,
+                                          child: ValueListenableBuilder<double>(
+                                            valueListenable: _microphoneLevel,
+                                            builder: (context, level, child) =>
+                                                _MicrophoneLevelIndicator(
+                                                  enabled:
+                                                      _microphoneEnabled &&
+                                                      _audioRecorder
+                                                          .hasStarted &&
+                                                      !_ending,
+                                                  level: level,
+                                                ),
+                                          ),
                                         ),
-                                  ),
-                                ),
-                              if (_hasStarted)
-                                Positioned(
-                                  bottom: 0,
-                                  child: _MediaControls(
-                                    microphoneEnabled: _microphoneEnabled,
-                                    cameraEnabled: _cameraEnabled,
-                                    onMicrophonePressed: _toggleMicrophone,
-                                    onCameraPressed: _toggleCamera,
-                                  ),
-                                ),
-                            ],
+                                      ),
+                                    ),
+                                ],
+                              ),
+                            ),
                           ),
-                        ),
-                      ),
-                      if (!_hasStarted) ...[
-                        _ReadinessCard(
-                          busy:
-                              _starting ||
-                              _checkingReadiness ||
-                              _countdown != null,
-                          starting: _starting,
-                          noiseChecking: _noiseChecking,
-                          noiseResult: _noiseResult,
-                          enforceDeviceReadiness: widget.enforceDeviceReadiness,
-                          cameraReady: _cameraReady,
-                          cameraStatus: _cameraStatus,
-                          onRetryCamera: () => unawaited(_retryCamera()),
-                          onOpenSettings: () => unawaited(openAppSettings()),
-                          onReady: _beginCountdown,
-                          onDeviceCheck: () async {
-                            final generation = ++_readinessGeneration;
-                            setState(() => _checkingReadiness = true);
-                            await _stopAmbientNoise();
-                            if (!context.mounted ||
-                                _leaving ||
-                                generation != _readinessGeneration) {
-                              return;
-                            }
-                            await Navigator.of(context).push(
-                              MaterialPageRoute<void>(
-                                builder: (_) => const DeviceCheckScreen(
-                                  returnToPreview: true,
-                                ),
-                              ),
-                            );
-                            if (mounted && !_leaving) {
-                              setState(() => _checkingReadiness = false);
-                              unawaited(_resumeAmbientNoise());
-                            }
-                          },
-                        ),
-                      ],
-                      if (_hasStarted) ...[
-                        const SizedBox(height: 10),
-                        ResponsiveCardGrid(
-                          spacing: 10,
-                          children: [
-                            _LiveMetric(
-                              key: const Key('live_pace_metric'),
-                              label: 'Speaking Pace',
-                              value: paceValue,
-                              icon: Icons.speed_rounded,
-                              good: paceIsGood,
-                              enabled:
-                                  livePaceEnabled && _livePaceLabel != null,
-                              progress: null,
-                              description: paceDescription,
-                            ),
-                            ValueListenableBuilder<String>(
-                              valueListenable: _postureStatus,
-                              builder: (context, posture, child) => _LiveMetric(
-                                label: 'Posture',
-                                value: setup.monitorBodyLanguage
-                                    ? posture
-                                    : 'Off',
-                                icon: Icons.accessibility_new_rounded,
-                                good: posture == 'Good',
-                                enabled: setup.monitorBodyLanguage,
-                                progress: posture == 'Good'
-                                    ? .9
-                                    : posture == 'Adjust'
-                                    ? .48
-                                    : 0,
-                                description: switch (posture) {
-                                  'Good' => 'Upper body is steady',
-                                  'Adjust' => 'Straighten your posture',
-                                  'Unavailable' =>
-                                    'Posture analysis is unavailable',
-                                  _ => 'Keep shoulders and hips visible',
-                                },
-                              ),
-                            ),
-                            ValueListenableBuilder<CameraFramingState>(
-                              valueListenable: _cameraFramingStatus,
-                              builder: (context, framing, child) => _LiveMetric(
-                                key: const Key('camera_position_metric'),
-                                label: 'Camera Position',
-                                value: setup.monitorBodyLanguage
-                                    ? cameraFramingLabel(framing)
-                                    : 'Off',
-                                icon: Icons.fit_screen_rounded,
-                                good: framing == CameraFramingState.proper,
-                                enabled: setup.monitorBodyLanguage,
-                                progress: switch (framing) {
-                                  CameraFramingState.tooClose => .2,
-                                  CameraFramingState.proper => .5,
-                                  CameraFramingState.tooFar => .8,
-                                  CameraFramingState.unavailable => 0,
-                                },
-                                description: switch (framing) {
-                                  CameraFramingState.tooClose =>
-                                    'Move slightly farther away',
-                                  CameraFramingState.proper =>
-                                    'Upper body is framed well',
-                                  CameraFramingState.tooFar =>
-                                    'Move slightly closer',
-                                  CameraFramingState.unavailable =>
-                                    'Keep shoulders and hips visible',
-                                },
-                              ),
-                            ),
-                            ValueListenableBuilder<FaceAttentionState>(
-                              valueListenable: _faceStatus,
-                              builder: (context, face, child) => _LiveMetric(
-                                key: const Key('camera_attention_metric'),
-                                label: 'Head Direction',
-                                value: setup.monitorCameraAttention
-                                    ? faceAttentionLabel(face)
-                                    : 'Off',
-                                icon: Icons.center_focus_strong,
-                                good: face == FaceAttentionState.facingCamera,
-                                enabled:
-                                    setup.monitorCameraAttention &&
-                                    face != FaceAttentionState.unavailable,
-                                progress: null,
-                                description:
-                                    'Estimated head orientation, not eye contact',
-                              ),
-                            ),
-                            _LiveMetric(
-                              key: const Key('filler_metric'),
-                              label: 'Fillers Detected',
-                              value: setup.monitorFillers
-                                  ? 'After session'
-                                  : 'Off',
-                              icon: Icons.chat_bubble_outline,
-                              good: false,
-                              enabled: setup.monitorFillers,
-                              progress: null,
-                              description:
-                                  'Final totals use your full transcript',
+                          if (!_hasStarted) ...[
+                            _ReadinessCard(
+                              busy:
+                                  _starting ||
+                                  _checkingReadiness ||
+                                  _countdown != null,
+                              starting: _starting,
+                              noiseChecking: _noiseChecking,
+                              noiseResult: _noiseResult,
+                              enforceDeviceReadiness:
+                                  widget.enforceDeviceReadiness,
+                              cameraReady: _cameraReady,
+                              cameraStatus: _cameraStatus,
+                              onRetryCamera: () => unawaited(_retryCamera()),
+                              onOpenSettings: () =>
+                                  unawaited(openAppSettings()),
+                              onReady: _beginCountdown,
+                              onDeviceCheck: () async {
+                                final generation = ++_readinessGeneration;
+                                setState(() => _checkingReadiness = true);
+                                await _stopAmbientNoise();
+                                if (!context.mounted ||
+                                    _leaving ||
+                                    generation != _readinessGeneration) {
+                                  return;
+                                }
+                                await Navigator.of(context).push(
+                                  _practiceReadinessRoute(
+                                    context,
+                                    (_) => const DeviceCheckScreen(
+                                      returnToPreview: true,
+                                    ),
+                                  ),
+                                );
+                                if (mounted && !_leaving) {
+                                  setState(() => _checkingReadiness = false);
+                                  unawaited(_resumeAmbientNoise());
+                                }
+                              },
                             ),
                           ],
-                        ),
-
-                        const SizedBox(height: 16),
-                        Row(
-                          children: [
-                            Expanded(
-                              child: OutlinedButton.icon(
-                                key: const Key('restart_session'),
-                                style: OutlinedButton.styleFrom(
-                                  foregroundColor: Colors.white,
-                                  side: const BorderSide(
-                                    color: Color(0xFF57718C),
+                          if (_hasStarted) ...[
+                            const SizedBox(height: 14),
+                            const Align(
+                              alignment: Alignment.centerLeft,
+                              child: Text(
+                                'Monitoring',
+                                style: TextStyle(
+                                  color: Colors.white,
+                                  fontSize: 16,
+                                  fontWeight: FontWeight.w800,
+                                ),
+                              ),
+                            ),
+                            const SizedBox(height: 4),
+                            Text(
+                              setup.enableLiveFeedback
+                                  ? 'Live estimates · final results use the completed rehearsal'
+                                  : 'Live alerts off · final monitoring follows your settings',
+                              style: const TextStyle(
+                                color: Colors.white70,
+                                fontSize: 12,
+                              ),
+                            ),
+                            const SizedBox(height: 10),
+                            ResponsiveCardGrid(
+                              spacing: 10,
+                              children: [
+                                _LiveMetric(
+                                  key: const Key('live_pace_metric'),
+                                  label: 'Speaking Pace',
+                                  value: paceValue,
+                                  icon: Icons.speed_rounded,
+                                  good: paceIsGood,
+                                  enabled:
+                                      livePaceEnabled && _livePaceLabel != null,
+                                  description: paceDescription,
+                                ),
+                                ValueListenableBuilder<String>(
+                                  valueListenable: _postureStatus,
+                                  builder: (context, posture, child) =>
+                                      _LiveMetric(
+                                        label: 'Posture',
+                                        value: setup.monitorBodyLanguage
+                                            ? posture
+                                            : 'Off',
+                                        icon: Icons.accessibility_new_rounded,
+                                        good: posture == 'Good',
+                                        enabled: setup.monitorBodyLanguage,
+                                        description: switch (posture) {
+                                          'Good' => 'Upper body is steady',
+                                          'Adjust' => 'Straighten your posture',
+                                          'Unavailable' =>
+                                            'Posture analysis is unavailable',
+                                          _ =>
+                                            'Keep shoulders and hips visible',
+                                        },
+                                      ),
+                                ),
+                                ValueListenableBuilder<CameraFramingState>(
+                                  valueListenable: _cameraFramingStatus,
+                                  builder: (context, framing, child) =>
+                                      _LiveMetric(
+                                        key: const Key(
+                                          'camera_position_metric',
+                                        ),
+                                        label: 'Camera Position',
+                                        value: setup.monitorBodyLanguage
+                                            ? cameraFramingLabel(framing)
+                                            : 'Off',
+                                        icon: Icons.fit_screen_rounded,
+                                        good:
+                                            framing ==
+                                            CameraFramingState.proper,
+                                        enabled: setup.monitorBodyLanguage,
+                                        description: switch (framing) {
+                                          CameraFramingState.tooClose =>
+                                            'Move slightly farther away',
+                                          CameraFramingState.proper =>
+                                            'Upper body is framed well',
+                                          CameraFramingState.tooFar =>
+                                            'Move slightly closer',
+                                          CameraFramingState.unavailable =>
+                                            'Keep shoulders and hips visible',
+                                        },
+                                      ),
+                                ),
+                                ValueListenableBuilder<FaceAttentionState>(
+                                  valueListenable: _faceStatus,
+                                  builder: (context, face, child) => _LiveMetric(
+                                    key: const Key('camera_attention_metric'),
+                                    label: 'Head Direction',
+                                    value: setup.monitorCameraAttention
+                                        ? faceAttentionLabel(face)
+                                        : 'Off',
+                                    icon: Icons.center_focus_strong,
+                                    good:
+                                        face == FaceAttentionState.facingCamera,
+                                    enabled:
+                                        setup.monitorCameraAttention &&
+                                        face != FaceAttentionState.unavailable,
+                                    description:
+                                        'Estimated head orientation, not eye contact',
                                   ),
                                 ),
-                                onPressed:
-                                    _restarting ||
-                                        _ending ||
-                                        _changingMicrophone
-                                    ? null
-                                    : _confirmRestart,
-                                icon: const Icon(Icons.refresh_rounded),
-                                label: Text(
-                                  _restarting ? 'Restarting...' : 'Restart',
+                                _LiveMetric(
+                                  key: const Key('filler_metric'),
+                                  label: 'Fillers Detected',
+                                  value: setup.monitorFillers
+                                      ? 'After session'
+                                      : 'Off',
+                                  icon: Icons.chat_bubble_outline,
+                                  good: false,
+                                  enabled: setup.monitorFillers,
+                                  description:
+                                      'Final totals use your full transcript',
                                 ),
-                              ),
-                            ),
-                            const SizedBox(width: 12),
-                            Expanded(
-                              child: FilledButton.icon(
-                                key: const Key('end_session'),
-                                style: FilledButton.styleFrom(
-                                  backgroundColor: errorRed,
-                                ),
-                                onPressed:
-                                    _restarting ||
-                                        _ending ||
-                                        _changingMicrophone
-                                    ? null
-                                    : _confirmEnd,
-                                icon: const Icon(Icons.stop_rounded),
-                                label: const Text('End Session'),
-                              ),
+                              ],
                             ),
                           ],
-                        ),
-                      ],
-                    ],
-                  ),
-                ),
+                        ],
+                      ),
+                    ),
+                  );
+                },
               ),
             ),
             if (_countdown != null)
@@ -3221,20 +3544,52 @@ class _RehearsalScreenState extends State<RehearsalScreen> {
                       children: [
                         const Text(
                           'Get ready',
-                          style: TextStyle(color: Colors.white, fontSize: 22),
+                          style: TextStyle(
+                            color: Colors.white,
+                            fontSize: 24,
+                            fontWeight: FontWeight.w800,
+                          ),
                         ),
+                        const SizedBox(height: 20),
                         Semantics(
                           liveRegion: true,
-                          child: Text(
-                            '$_countdown',
-                            key: const Key('readiness_countdown'),
-                            style: const TextStyle(
-                              color: accentTeal,
-                              fontSize: 88,
-                              fontWeight: FontWeight.w900,
+                          child: SizedBox(
+                            width: 156,
+                            height: 156,
+                            child: Stack(
+                              alignment: Alignment.center,
+                              children: [
+                                SizedBox.expand(
+                                  child: CircularProgressIndicator(
+                                    value: _countdown! / 3,
+                                    strokeWidth: 7,
+                                    backgroundColor: Colors.white24,
+                                    color: cyanAccent,
+                                  ),
+                                ),
+                                Text(
+                                  '$_countdown',
+                                  key: const Key('readiness_countdown'),
+                                  style: const TextStyle(
+                                    color: Colors.white,
+                                    fontSize: 64,
+                                    fontWeight: FontWeight.w900,
+                                    fontFeatures: [
+                                      FontFeature.tabularFigures(),
+                                    ],
+                                  ),
+                                ),
+                              ],
                             ),
                           ),
                         ),
+                        const SizedBox(height: 16),
+                        const Text(
+                          'Recording begins after the countdown.',
+                          textAlign: TextAlign.center,
+                          style: TextStyle(color: Colors.white70),
+                        ),
+                        const SizedBox(height: 12),
                         TextButton(
                           key: const Key('cancel_countdown'),
                           onPressed: _cancelCountdown,
@@ -3248,7 +3603,7 @@ class _RehearsalScreenState extends State<RehearsalScreen> {
                   ),
                 ),
               ),
-            if (_transcribing)
+            if (_ending || _transcribing)
               Positioned.fill(
                 child: ColoredBox(
                   color: const Color(0xD9071526),
@@ -3263,22 +3618,31 @@ class _RehearsalScreenState extends State<RehearsalScreen> {
                         borderRadius: BorderRadius.circular(22),
                         border: Border.all(color: const Color(0xFF2D5678)),
                       ),
-                      child: const Column(
+                      child: Column(
                         mainAxisSize: MainAxisSize.min,
                         children: [
-                          CircularProgressIndicator(color: accentTeal),
-                          SizedBox(height: 20),
+                          if (MediaQuery.disableAnimationsOf(context))
+                            const Icon(
+                              Icons.hourglass_top_rounded,
+                              color: cyanAccent,
+                              size: 36,
+                            )
+                          else
+                            const CircularProgressIndicator(color: cyanAccent),
+                          const SizedBox(height: 20),
                           Text(
-                            'Transcribing rehearsal...',
+                            _transcribing
+                                ? 'Transcribing rehearsal...'
+                                : 'Finishing recording...',
                             textAlign: TextAlign.center,
-                            style: TextStyle(
+                            style: const TextStyle(
                               color: Colors.white,
                               fontSize: 20,
                               fontWeight: FontWeight.w900,
                             ),
                           ),
-                          SizedBox(height: 8),
-                          Text(
+                          const SizedBox(height: 8),
+                          const Text(
                             'Keep this screen open while SpeakSync processes your audio.',
                             textAlign: TextAlign.center,
                             style: TextStyle(
@@ -3306,6 +3670,7 @@ class _CameraStage extends StatelessWidget {
     required this.cameraEnabled,
     required this.cameraStatus,
     required this.recording,
+    required this.showFramingGuide,
     required this.feedback,
   });
 
@@ -3314,6 +3679,7 @@ class _CameraStage extends StatelessWidget {
   final bool cameraEnabled;
   final String cameraStatus;
   final bool recording;
+  final bool showFramingGuide;
   final Widget feedback;
 
   @override
@@ -3346,7 +3712,16 @@ class _CameraStage extends StatelessWidget {
             child: SizedBox(
               width: previewAspectRatio * 1000,
               height: 1000,
-              child: cameraFeed,
+              child: Stack(
+                fit: StackFit.expand,
+                children: [
+                  cameraFeed,
+                  if (showFramingGuide)
+                    const IgnorePointer(
+                      child: CustomPaint(painter: _FramingGuidePainter()),
+                    ),
+                ],
+              ),
             ),
           );
           return _buildFrame(
@@ -3478,7 +3853,7 @@ class _CameraStage extends StatelessWidget {
                             Icon(Icons.circle, color: Colors.white, size: 9),
                             SizedBox(width: 6),
                             Text(
-                              'REC',
+                              'Audio REC',
                               style: TextStyle(
                                 color: Colors.white,
                                 fontSize: 12,
@@ -3497,6 +3872,38 @@ class _CameraStage extends StatelessWidget {
       ),
     );
   }
+}
+
+/// Static framing aid only; not a detection boundary or a pose estimate.
+class _FramingGuidePainter extends CustomPainter {
+  const _FramingGuidePainter();
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final rect = Rect.fromLTWH(
+      size.width * .12,
+      size.height * .14,
+      size.width * .76,
+      size.height * .72,
+    );
+    final length = size.shortestSide * .075;
+    final paint = Paint()
+      ..color = Colors.white.withValues(alpha: .65)
+      ..strokeWidth = size.shortestSide * .006
+      ..strokeCap = StrokeCap.round;
+    for (final (corner, dx, dy) in [
+      (rect.topLeft, 1, 1),
+      (rect.topRight, -1, 1),
+      (rect.bottomLeft, 1, -1),
+      (rect.bottomRight, -1, -1),
+    ]) {
+      canvas.drawLine(corner, corner + Offset(dx * length, 0), paint);
+      canvas.drawLine(corner, corner + Offset(0, dy * length), paint);
+    }
+  }
+
+  @override
+  bool shouldRepaint(covariant _FramingGuidePainter oldDelegate) => false;
 }
 
 class _CameraOffView extends StatelessWidget {
@@ -3538,7 +3945,7 @@ class _MicrophoneLevelIndicator extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final color = enabled ? successGreen : const Color(0xFF8A99A8);
+    final color = enabled ? const Color(0xFF5FE3B3) : const Color(0xFFBAC8D7);
     return Semantics(
       label: enabled ? 'Microphone active' : 'Microphone inactive',
       child: Container(
@@ -3567,7 +3974,9 @@ class _MicrophoneLevelIndicator extends StatelessWidget {
                       ? (level * 5 - index).clamp(0.0, 1.0)
                       : 0.0;
                   return AnimatedContainer(
-                    duration: const Duration(milliseconds: 80),
+                    duration: MediaQuery.disableAnimationsOf(context)
+                        ? Duration.zero
+                        : const Duration(milliseconds: 80),
                     width: 2.5,
                     height: 4 + (movement * 12),
                     margin: const EdgeInsets.symmetric(horizontal: 1.2),
@@ -3605,14 +4014,14 @@ class _MediaControls extends StatelessWidget {
 
   final bool microphoneEnabled;
   final bool cameraEnabled;
-  final VoidCallback onMicrophonePressed;
-  final VoidCallback onCameraPressed;
+  final VoidCallback? onMicrophonePressed;
+  final VoidCallback? onCameraPressed;
 
   @override
   Widget build(BuildContext context) {
     return Material(
       color: const Color(0xFF102A46),
-      elevation: 10,
+      elevation: 0,
       shadowColor: Colors.black54,
       borderRadius: BorderRadius.circular(30),
       child: Container(
@@ -3666,7 +4075,7 @@ class _MediaControlButton extends StatelessWidget {
   final IconData disabledIcon;
   final String enabledLabel;
   final String disabledLabel;
-  final VoidCallback onPressed;
+  final VoidCallback? onPressed;
 
   @override
   Widget build(BuildContext context) {
@@ -3698,7 +4107,6 @@ class _LiveMetric extends StatelessWidget {
     required this.icon,
     required this.good,
     required this.enabled,
-    required this.progress,
     required this.description,
   });
 
@@ -3707,13 +4115,22 @@ class _LiveMetric extends StatelessWidget {
   final IconData icon;
   final bool good;
   final bool enabled;
-  final double? progress;
   final String description;
 
   @override
   Widget build(BuildContext context) {
-    final color = !enabled
-        ? const Color(0xFF8A99A8)
+    final hasLiveMeasurement =
+        enabled &&
+        !const [
+          'Off',
+          'After session',
+          'Listening...',
+          'Mic off',
+          'Unavailable',
+          'Position yourself',
+        ].contains(value);
+    final color = !hasLiveMeasurement
+        ? const Color(0xFFBAC8D7)
         : good
         ? const Color(0xFF5FE3B3)
         : const Color(0xFFFFA24C);
@@ -3741,49 +4158,26 @@ class _LiveMetric extends StatelessWidget {
                   ),
                 ),
               ),
-              Container(
-                padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 2),
-                decoration: BoxDecoration(
-                  color: color.withValues(alpha: .12),
-                  borderRadius: BorderRadius.circular(8),
-                ),
-                child: Text(
-                  enabled ? '● LIVE' : 'OFF',
-                  style: TextStyle(
-                    color: color,
-                    fontSize: 8,
-                    fontWeight: FontWeight.w900,
-                  ),
-                ),
-              ),
             ],
           ),
-          const SizedBox(height: 14),
+          const SizedBox(height: 8),
           Text(
             value,
             style: TextStyle(
               color: color,
-              fontSize: 18,
-              fontWeight: FontWeight.w900,
+              fontSize: 16,
+              fontWeight: FontWeight.w800,
             ),
           ),
           const SizedBox(height: 2),
           Text(
-            description,
-            style: const TextStyle(color: Color(0xFF91A5BA), fontSize: 9.5),
-          ),
-          if (progress != null) ...[
-            const SizedBox(height: 8),
-            ClipRRect(
-              borderRadius: BorderRadius.circular(4),
-              child: LinearProgressIndicator(
-                value: enabled ? progress : 0,
-                minHeight: 4,
-                color: color,
-                backgroundColor: const Color(0xFF294966),
-              ),
+            value == 'Off' ? 'Monitoring disabled' : description,
+            style: const TextStyle(
+              color: Color(0xFFBAC8D7),
+              fontSize: 11,
+              height: 1.3,
             ),
-          ],
+          ),
         ],
       ),
     );
@@ -3808,7 +4202,7 @@ class _AnalyzingScreenState extends State<AnalyzingScreen> {
     _timer ??= Timer(AppTimingScope.of(context).analysisDuration, () {
       if (!mounted) return;
       Navigator.of(context).pushReplacement(
-        MaterialPageRoute<void>(builder: (_) => const ReportScreen()),
+        _practiceReadinessRoute(context, (_) => const ReportScreen()),
       );
     });
   }
@@ -3838,8 +4232,9 @@ class _AnalyzingScreenState extends State<AnalyzingScreen> {
                       shape: BoxShape.circle,
                     ),
                     padding: const EdgeInsets.all(30),
-                    child: const CircularProgressIndicator(
-                      strokeWidth: 6,
+                    child: const Icon(
+                      Icons.summarize_outlined,
+                      size: 48,
                       color: primaryBlue,
                     ),
                   ),
@@ -3855,7 +4250,7 @@ class _AnalyzingScreenState extends State<AnalyzingScreen> {
                   ),
                   const SizedBox(height: 12),
                   const Text(
-                    'Reviewing speech pace, filler words, posture, and camera attention.',
+                    'Rehearsal complete. Opening your report with the available measurements.',
                     textAlign: TextAlign.center,
                     style: TextStyle(
                       color: Color(0xFF617085),
@@ -3902,12 +4297,48 @@ class ReportScreen extends StatefulWidget {
 class _ReportScreenState extends State<ReportScreen> {
   bool _saved = false;
   bool _saving = false;
+  bool _leaveDialogOpen = false;
+
+  Future<void> _returnHome() async {
+    if (_saving || _leaveDialogOpen) return;
+    if (!_saved &&
+        AppStateScope.of(context, listen: false).currentReport != null) {
+      _leaveDialogOpen = true;
+      final confirmed = await showDialog<bool>(
+        context: context,
+        builder: (context) => AlertDialog(
+          scrollable: true,
+          title: const Text('Leave without saving?'),
+          content: const Text(
+            'This attempt will not appear in Rehearsals or Progress unless you save it.',
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.of(context).pop(false),
+              child: const Text('Keep report'),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.of(context).pop(true),
+              child: const Text('Leave report'),
+            ),
+          ],
+        ),
+      );
+      _leaveDialogOpen = false;
+      if (!mounted || confirmed != true) return;
+    }
+    Navigator.of(context).pushAndRemoveUntil(
+      _practiceReadinessRoute(context, (_) => const MainShell()),
+      (route) => false,
+    );
+  }
 
   Future<void> _saveOrView() async {
     if (_saved) {
       Navigator.of(context).pushAndRemoveUntil(
         MaterialPageRoute<void>(
-          builder: (_) => const MainShell(initialIndex: 1),
+          builder: (_) =>
+              const MainShell(initialIndex: MainShell.progressIndex),
         ),
         (route) => false,
       );
@@ -4004,210 +4435,156 @@ class _ReportScreenState extends State<ReportScreen> {
     final fillers = fillerAnalysis.counts.entries
         .where((entry) => report.monitorFillers && entry.value > 0)
         .toList();
-    return Scaffold(
-      appBar: AppBar(
-        title: const Text('Performance Report'),
-        automaticallyImplyLeading: false,
-      ),
-      body: SafeArea(
-        child: SingleChildScrollView(
-          child: PageFrame(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Center(
-                  child: Column(
-                    children: [
-                      const Text(
-                        'PROVISIONAL OVERALL SCORE',
-                        style: TextStyle(
-                          color: primaryBlue,
-                          fontSize: 12,
-                          letterSpacing: 1.2,
-                          fontWeight: FontWeight.w800,
-                        ),
-                      ),
-                      const SizedBox(height: 16),
-                      ScoreRing(score: report.provisionalOverallScore),
-                      const SizedBox(height: 16),
-                      Text(
-                        report.title,
-                        textAlign: TextAlign.center,
-                        style: const TextStyle(
-                          color: navy,
-                          fontSize: 22,
-                          fontWeight: FontWeight.w900,
-                        ),
-                      ),
-                      const SizedBox(height: 5),
-                      Text(
-                        '${formatDate(report.dateTime)} • ${formatDuration(report.duration)} • ${report.speechType} • ${report.languageMode}',
-                        style: const TextStyle(color: Color(0xFF617085)),
-                      ),
-                      const SizedBox(height: 8),
-                      Container(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 10,
-                          vertical: 5,
-                        ),
-                        decoration: BoxDecoration(
-                          color: accentTeal.withValues(alpha: .09),
-                          borderRadius: BorderRadius.circular(20),
-                        ),
-                        child: Text(
-                          report.isDemoSession
-                              ? 'Demo example, not student results'
-                              : report.provisionalOverallScore == null
-                              ? 'Measured feedback · Overall unavailable'
-                              : 'Provisional score · Not academically validated',
-                          style: const TextStyle(
-                            color: accentTeal,
-                            fontSize: 12,
-                            fontWeight: FontWeight.w700,
-                          ),
-                        ),
-                      ),
-                    ],
+    return PopScope(
+      canPop: _saved && !_saving,
+      onPopInvokedWithResult: (didPop, _) {
+        if (!didPop) unawaited(_returnHome());
+      },
+      child: Scaffold(
+        appBar: AppBar(
+          title: const Text('Performance Report'),
+          automaticallyImplyLeading: false,
+        ),
+        body: SafeArea(
+          child: SingleChildScrollView(
+            child: PageFrame(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  RehearsalReportSummary(session: report),
+                  const SizedBox(height: 30),
+                  const SectionHeader('Delivery breakdown'),
+                  const SizedBox(height: 12),
+                  SpeakingPaceCard(
+                    pace: report.speakingPace,
+                    enabled: report.monitorPace,
+                    audioIncomplete: report.speechAudioIncomplete == true,
                   ),
-                ),
-                const SizedBox(height: 30),
-                const SectionHeader('Delivery breakdown'),
-                const SizedBox(height: 12),
-                SpeakingPaceCard(
-                  pace: report.speakingPace,
-                  enabled: report.monitorPace,
-                  audioIncomplete: report.speechAudioIncomplete == true,
-                ),
-                const SizedBox(height: 10),
-                FillerFrequencyCard(
-                  analysis: fillerAnalysis,
-                  enabled: report.monitorFillers,
-                  audioIncomplete: report.speechAudioIncomplete == true,
-                ),
-                if (report.speechAudioIncomplete == true) ...[
                   const SizedBox(height: 10),
-                  const InfoBanner(
-                    icon: Icons.mic_off_outlined,
-                    title: 'Incomplete speech recording',
-                    message:
-                        'The microphone was muted or the app was backgrounded. The transcript may omit speech; pace, filler, and overall scores are unavailable.',
+                  FillerFrequencyCard(
+                    analysis: fillerAnalysis,
+                    enabled: report.monitorFillers,
+                    audioIncomplete: report.speechAudioIncomplete == true,
                   ),
-                ],
-                if (report.speechAudioIncomplete == null &&
-                    report.provisionalOverallScore != null) ...[
+                  if (report.speechAudioIncomplete == true) ...[
+                    const SizedBox(height: 10),
+                    const InfoBanner(
+                      icon: Icons.mic_off_outlined,
+                      title: 'Incomplete speech recording',
+                      message:
+                          'The microphone was muted or the app was backgrounded. The transcript may omit speech; pace, filler, and overall scores are unavailable.',
+                    ),
+                  ],
+                  if (report.speechAudioIncomplete == null &&
+                      report.provisionalOverallScore != null) ...[
+                    const SizedBox(height: 10),
+                    const InfoBanner(
+                      icon: Icons.info_outline_rounded,
+                      title: 'Recording completeness unknown',
+                      message:
+                          'This older report did not record whether speech capture was interrupted. Its existing score is not eligible for ranking.',
+                    ),
+                  ],
                   const SizedBox(height: 10),
-                  const InfoBanner(
-                    icon: Icons.info_outline_rounded,
-                    title: 'Recording completeness unknown',
-                    message:
-                        'This older report did not record whether speech capture was interrupted. Its existing score is not eligible for ranking.',
-                  ),
-                ],
-                const SizedBox(height: 10),
-                VisualCoverageBanner(session: report),
-                const SizedBox(height: 10),
-                _ScoreRow(
-                  icon: Icons.accessibility_new_rounded,
-                  label: 'Acceptable posture time',
-                  score: report.measuredPosturePercentage,
-                  status: !report.monitorBodyLanguage
-                      ? 'Monitoring off for this rehearsal'
-                      : report.postureAnalysisUnavailable
-                      ? 'Unavailable — not enough visible pose data'
-                      : 'Fraction of visible pose time · prototype thresholds',
-                ),
-                const SizedBox(height: 10),
-                _ScoreRow(
-                  icon: Icons.center_focus_strong_rounded,
-                  label: 'Estimated camera-facing time',
-                  score: report.measuredAttentionPercentage,
-                  status: !report.monitorCameraAttention
-                      ? 'Monitoring off for this rehearsal'
-                      : report.measuredAttentionPercentage == null
-                      ? 'Unavailable — insufficient valid face analysis'
-                      : 'Percentage of valid face-analysis time, not eye contact',
-                ),
-                const SizedBox(height: 28),
-                const SectionHeader('Performance Scores'),
-                const SizedBox(height: 12),
-                ProvisionalScoringPanel(summary: report.performanceScoring),
-                const SizedBox(height: 28),
-                SectionHeader(
-                  report.speechAudioIncomplete == true
-                      ? 'Observed fillers in partial transcript'
-                      : 'Filler frequencies',
-                ),
-                const SizedBox(height: 12),
-                Card(
-                  child: Padding(
-                    padding: const EdgeInsets.all(16),
-                    child: fillers.isEmpty
-                        ? Text(
-                            !report.monitorFillers
-                                ? 'Filler monitoring was off for this rehearsal.'
-                                : fillerAnalysis.hasTranscript
-                                ? 'No listed filler words were found in the transcript.'
-                                : 'Filler detection requires a transcript.',
-                            style: const TextStyle(
-                              color: Color(0xFF617085),
-                              height: 1.45,
-                            ),
-                          )
-                        : Column(
-                            children: fillers
-                                .map(
-                                  (entry) => Padding(
-                                    padding: const EdgeInsets.symmetric(
-                                      vertical: 7,
-                                    ),
-                                    child: Row(
-                                      children: [
-                                        CircleAvatar(
-                                          radius: 17,
-                                          backgroundColor: warningOrange
-                                              .withValues(alpha: .1),
-                                          foregroundColor: warningOrange,
-                                          child: Text(
-                                            '${entry.value}',
-                                            style: const TextStyle(
-                                              fontWeight: FontWeight.w800,
-                                            ),
-                                          ),
-                                        ),
-                                        const SizedBox(width: 12),
-                                        Expanded(
-                                          child: Text(
-                                            entry.key,
-                                            style: const TextStyle(
-                                              fontWeight: FontWeight.w700,
-                                            ),
-                                          ),
-                                        ),
-                                        Text(
-                                          entry.value == 1
-                                              ? '1 time'
-                                              : '${entry.value} times',
-                                          style: const TextStyle(
-                                            color: Color(0xFF617085),
-                                          ),
-                                        ),
-                                      ],
-                                    ),
-                                  ),
-                                )
-                                .toList(),
-                          ),
-                  ),
-                ),
-                if (report.textTranscript != null) ...[
+                  VisualCoverageBanner(session: report),
+                  const SizedBox(height: 10),
+                  const SizedBox(height: 10),
+                  VisualMeasurementCards(session: report),
                   const SizedBox(height: 28),
-                  const SectionHeader('Text transcript'),
+                  const SectionHeader('Performance Scores'),
+                  const SizedBox(height: 12),
+                  ProvisionalScoringPanel(summary: report.performanceScoring),
+                  const SizedBox(height: 28),
+                  SectionHeader(
+                    report.speechAudioIncomplete == true
+                        ? 'Observed fillers in partial transcript'
+                        : 'Filler frequencies',
+                  ),
+                  const SizedBox(height: 12),
+                  Card(
+                    child: Padding(
+                      padding: const EdgeInsets.all(16),
+                      child: fillers.isEmpty
+                          ? Text(
+                              !report.monitorFillers
+                                  ? 'Filler monitoring was off for this rehearsal.'
+                                  : fillerAnalysis.hasTranscript
+                                  ? 'No listed filler words were found in the transcript.'
+                                  : 'Filler detection requires a transcript.',
+                              style: const TextStyle(
+                                color: Color(0xFF617085),
+                                height: 1.45,
+                              ),
+                            )
+                          : Column(
+                              children: fillers
+                                  .map(
+                                    (entry) => Padding(
+                                      padding: const EdgeInsets.symmetric(
+                                        vertical: 7,
+                                      ),
+                                      child: Row(
+                                        children: [
+                                          CircleAvatar(
+                                            radius: 17,
+                                            backgroundColor: warningOrange
+                                                .withValues(alpha: .1),
+                                            foregroundColor: statusTextColor(
+                                              warningOrange,
+                                            ),
+                                            child: Text(
+                                              '${entry.value}',
+                                              style: const TextStyle(
+                                                fontWeight: FontWeight.w800,
+                                              ),
+                                            ),
+                                          ),
+                                          const SizedBox(width: 12),
+                                          Expanded(
+                                            child: Text(
+                                              entry.key,
+                                              style: const TextStyle(
+                                                fontWeight: FontWeight.w700,
+                                              ),
+                                            ),
+                                          ),
+                                          Text(
+                                            entry.value == 1
+                                                ? '1 time'
+                                                : '${entry.value} times',
+                                            style: const TextStyle(
+                                              color: Color(0xFF617085),
+                                            ),
+                                          ),
+                                        ],
+                                      ),
+                                    ),
+                                  )
+                                  .toList(),
+                            ),
+                    ),
+                  ),
+                  if (report.textTranscript != null) ...[
+                    const SizedBox(height: 28),
+                    const SectionHeader('Text transcript'),
+                    const SizedBox(height: 12),
+                    RehearsalTranscriptCard(transcript: report.textTranscript!),
+                  ],
+                  if (report.hasScriptComparison) ...[
+                    const SizedBox(height: 28),
+                    ScriptComparisonSummary(
+                      documentName: report.referenceDocumentName,
+                      result: report.scriptComparison!,
+                    ),
+                  ],
+                  const SizedBox(height: 28),
+                  const SectionHeader('Upper-body feedback'),
                   const SizedBox(height: 12),
                   Card(
                     child: Padding(
                       padding: const EdgeInsets.all(16),
                       child: Text(
-                        report.textTranscript!,
+                        report.postureCoachingRecommendation,
                         style: const TextStyle(
                           color: Color(0xFF334155),
                           height: 1.5,
@@ -4216,141 +4593,58 @@ class _ReportScreenState extends State<ReportScreen> {
                       ),
                     ),
                   ),
-                ],
-                if (report.hasScriptComparison) ...[
                   const SizedBox(height: 28),
-                  ScriptComparisonSummary(
-                    documentName: report.referenceDocumentName,
-                    result: report.scriptComparison!,
-                  ),
-                ],
-                const SizedBox(height: 28),
-                const SectionHeader('Upper-body feedback'),
-                const SizedBox(height: 12),
-                Card(
-                  child: Padding(
-                    padding: const EdgeInsets.all(16),
-                    child: Text(
-                      report.postureCoachingRecommendation,
-                      style: const TextStyle(
-                        color: Color(0xFF334155),
-                        height: 1.5,
-                        fontSize: 15,
-                      ),
+                  const SectionHeader('Coaching tips'),
+                  const SizedBox(height: 12),
+                  CoachingTipsPanel(session: report),
+                  const SizedBox(height: 28),
+                  const SectionHeader('Next steps'),
+                  const SizedBox(height: 12),
+                  FilledButton.icon(
+                    key: const Key('save_progress'),
+                    onPressed: _saving ? null : _saveOrView,
+                    icon: Icon(
+                      _saving
+                          ? Icons.hourglass_top_rounded
+                          : _saved
+                          ? Icons.insights_rounded
+                          : Icons.bookmark_add_outlined,
+                    ),
+                    label: Text(
+                      _saving
+                          ? 'Saving...'
+                          : _saved
+                          ? 'View Progress'
+                          : 'Save to Progress',
+                    ),
+                    style: FilledButton.styleFrom(
+                      minimumSize: const Size(double.infinity, 54),
                     ),
                   ),
-                ),
-                const SizedBox(height: 28),
-                const SectionHeader('Coaching tips'),
-                const SizedBox(height: 12),
-                CoachingTipsPanel(session: report),
-                const SizedBox(height: 16),
-                FilledButton.icon(
-                  key: const Key('save_progress'),
-                  onPressed: _saving ? null : _saveOrView,
-                  icon: Icon(
-                    _saved
-                        ? Icons.insights_rounded
-                        : Icons.bookmark_add_outlined,
+                  const SizedBox(height: 10),
+                  OutlinedButton.icon(
+                    key: const Key('practice_topic_again_report'),
+                    onPressed: _saving
+                        ? null
+                        : () => _practiceTopicAgain(report),
+                    icon: const Icon(Icons.replay_rounded),
+                    label: const Text('Practice This Topic Again'),
+                    style: OutlinedButton.styleFrom(
+                      minimumSize: const Size(double.infinity, 52),
+                    ),
                   ),
-                  label: Text(
-                    _saving
-                        ? 'Saving...'
-                        : _saved
-                        ? 'View Progress'
-                        : 'Save to Progress',
+                  const SizedBox(height: 4),
+                  TextButton(
+                    onPressed: _saving ? null : _returnHome,
+                    child: const SizedBox(
+                      width: double.infinity,
+                      child: Text('Return Home', textAlign: TextAlign.center),
+                    ),
                   ),
-                  style: FilledButton.styleFrom(
-                    minimumSize: const Size(double.infinity, 54),
-                  ),
-                ),
-                const SizedBox(height: 10),
-                OutlinedButton.icon(
-                  key: const Key('practice_topic_again_report'),
-                  onPressed: _saving ? null : () => _practiceTopicAgain(report),
-                  icon: const Icon(Icons.replay_rounded),
-                  label: const Text('Practice This Topic Again'),
-                  style: OutlinedButton.styleFrom(
-                    minimumSize: const Size(double.infinity, 52),
-                  ),
-                ),
-                const SizedBox(height: 4),
-                TextButton(
-                  onPressed: () => Navigator.of(context).pushAndRemoveUntil(
-                    MaterialPageRoute<void>(builder: (_) => const MainShell()),
-                    (route) => false,
-                  ),
-                  child: const SizedBox(
-                    width: double.infinity,
-                    child: Text('Return Home', textAlign: TextAlign.center),
-                  ),
-                ),
-              ],
+                ],
+              ),
             ),
           ),
-        ),
-      ),
-    );
-  }
-}
-
-class _ScoreRow extends StatelessWidget {
-  const _ScoreRow({
-    required this.icon,
-    required this.label,
-    required this.score,
-    required this.status,
-  });
-  final IconData icon;
-  final String label;
-  final int? score;
-  final String status;
-
-  @override
-  Widget build(BuildContext context) {
-    final color = score == null ? const Color(0xFF617085) : accentTeal;
-    return Card(
-      child: Padding(
-        padding: const EdgeInsets.all(15),
-        child: Row(
-          children: [
-            Container(
-              padding: const EdgeInsets.all(9),
-              decoration: BoxDecoration(
-                color: color.withValues(alpha: .09),
-                borderRadius: BorderRadius.circular(12),
-              ),
-              child: Icon(icon, color: color),
-            ),
-            const SizedBox(width: 12),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    label,
-                    style: const TextStyle(fontWeight: FontWeight.w800),
-                  ),
-                  const SizedBox(height: 3),
-                  Text(
-                    status,
-                    style: const TextStyle(
-                      color: Color(0xFF617085),
-                      fontSize: 13,
-                    ),
-                  ),
-                ],
-              ),
-            ),
-            Text(
-              score == null ? '—' : '$score%',
-              style: TextStyle(
-                color: color,
-                fontSize: 22,
-                fontWeight: FontWeight.w900,
-              ),
-            ),
-          ],
         ),
       ),
     );

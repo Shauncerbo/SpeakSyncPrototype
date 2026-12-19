@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 
@@ -34,9 +35,17 @@ class _SplashScreenState extends State<SplashScreen> {
       } else {
         destination = const EmailVerificationScreen();
       }
-      Navigator.of(
-        context,
-      ).pushReplacement(MaterialPageRoute<void>(builder: (_) => destination));
+      final reduceMotion = MediaQuery.disableAnimationsOf(context);
+      Navigator.of(context).pushReplacement(
+        PageRouteBuilder<void>(
+          transitionDuration: reduceMotion
+              ? Duration.zero
+              : const Duration(milliseconds: 220),
+          pageBuilder: (_, _, _) => destination,
+          transitionsBuilder: (_, animation, _, child) =>
+              FadeTransition(opacity: animation, child: child),
+        ),
+      );
     });
   }
 
@@ -48,52 +57,116 @@ class _SplashScreenState extends State<SplashScreen> {
 
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
-      backgroundColor: navy,
-      body: SafeArea(
-        child: ScrollableCenter(
-          child: Padding(
-            padding: const EdgeInsets.all(28),
-            child: Column(
-              mainAxisAlignment: MainAxisAlignment.center,
-              children: [
-                const SpeakSyncLogo(size: 82, showName: false, light: true),
-                const SizedBox(height: 24),
-                const Text(
-                  'SpeakSync',
-                  style: TextStyle(
-                    color: Colors.white,
-                    fontSize: 38,
-                    fontWeight: FontWeight.w900,
-                    letterSpacing: -1.2,
+    final reduceMotion = MediaQuery.disableAnimationsOf(context);
+    return AnnotatedRegion(
+      value: darkSystemBars,
+      child: Scaffold(
+        backgroundColor: navy,
+        body: SafeArea(
+          child: ScrollableCenter(
+            child: Padding(
+              padding: const EdgeInsets.all(28),
+              child: Column(
+                mainAxisAlignment: MainAxisAlignment.center,
+                children: [
+                  TweenAnimationBuilder<double>(
+                    tween: Tween(begin: reduceMotion ? 1 : 0, end: 1),
+                    duration: reduceMotion
+                        ? Duration.zero
+                        : const Duration(milliseconds: 650),
+                    builder: (context, progress, child) => Opacity(
+                      opacity: .4 + .6 * progress,
+                      child: Transform.scale(
+                        scale: .92 + .08 * progress,
+                        child: child,
+                      ),
+                    ),
+                    child: const SpeakSyncLogo(
+                      size: 82,
+                      showName: false,
+                      light: true,
+                    ),
                   ),
-                ),
-                const SizedBox(height: 10),
-                Text(
-                  'Practice your speech. Improve your delivery.',
-                  textAlign: TextAlign.center,
-                  style: TextStyle(
-                    color: Colors.white.withValues(alpha: .78),
-                    fontSize: 16,
-                    height: 1.4,
+                  const SizedBox(height: 24),
+                  const Text(
+                    'SpeakSync',
+                    style: TextStyle(
+                      color: Colors.white,
+                      fontSize: 38,
+                      fontWeight: FontWeight.w900,
+                      letterSpacing: -1.2,
+                    ),
                   ),
-                ),
-                const SizedBox(height: 44),
-                const SizedBox(
-                  width: 28,
-                  height: 28,
-                  child: CircularProgressIndicator(
-                    color: Colors.white,
-                    strokeWidth: 3,
+                  const SizedBox(height: 10),
+                  Text(
+                    'Practice your speech. Improve your delivery.',
+                    textAlign: TextAlign.center,
+                    style: TextStyle(
+                      color: Colors.white.withValues(alpha: .78),
+                      fontSize: 16,
+                      height: 1.4,
+                    ),
                   ),
-                ),
-              ],
+                  const SizedBox(height: 24),
+                  ExcludeSemantics(
+                    child: _SplashWaveform(reduceMotion: reduceMotion),
+                  ),
+                  const SizedBox(height: 24),
+                  if (!reduceMotion)
+                    const SizedBox(
+                      width: 28,
+                      height: 28,
+                      child: CircularProgressIndicator(
+                        color: cyanAccent,
+                        strokeWidth: 2.5,
+                      ),
+                    ),
+                  const SizedBox(height: 12),
+                  const Text(
+                    'Starting SpeakSync…',
+                    style: TextStyle(color: Colors.white70, fontSize: 13),
+                  ),
+                ],
+              ),
             ),
           ),
         ),
       ),
     );
   }
+}
+
+/// A single short animation, with no repeating ticker or startup work.
+class _SplashWaveform extends StatelessWidget {
+  const _SplashWaveform({required this.reduceMotion});
+  final bool reduceMotion;
+
+  @override
+  Widget build(BuildContext context) => TweenAnimationBuilder<double>(
+    tween: Tween(begin: 0, end: 1),
+    duration: reduceMotion ? Duration.zero : const Duration(milliseconds: 2400),
+    builder: (context, phase, _) => SizedBox(
+      key: const Key('splash_waveform'),
+      height: 32,
+      child: Row(
+        mainAxisAlignment: MainAxisAlignment.center,
+        children: [
+          for (var index = 0; index < 9; index++)
+            Container(
+              width: 4,
+              height:
+                  8 +
+                  24 * (.5 + .5 * math.sin(index * .9 + phase * math.pi * 4)),
+              margin: const EdgeInsets.symmetric(horizontal: 3),
+              decoration: BoxDecoration(
+                color: cyanAccent.withValues(alpha: .75),
+                borderRadius: BorderRadius.circular(4),
+              ),
+            ),
+        ],
+      ),
+    ),
+  );
 }
 
 class OnboardingScreen extends StatefulWidget {
@@ -138,6 +211,8 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
   void _next() {
     if (_page == _pages.length - 1) {
       _finish();
+    } else if (MediaQuery.disableAnimationsOf(context)) {
+      _controller.jumpToPage(_page + 1);
     } else {
       _controller.nextPage(
         duration: const Duration(milliseconds: 280),

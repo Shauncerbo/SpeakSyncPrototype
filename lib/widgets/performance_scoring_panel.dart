@@ -43,9 +43,17 @@ class ProvisionalScoringPanel extends StatelessWidget {
               ),
             ),
             const SizedBox(height: 8),
-            for (final component in summary.components) ...[
-              _ScoreExplanation(component: component),
-              const Divider(height: 1),
+            for (final (index, component) in summary.components.indexed) ...[
+              _ScoreExplanation(
+                component: component,
+                icon: const [
+                  Icons.speed_rounded,
+                  Icons.chat_bubble_outline_rounded,
+                  Icons.accessibility_new_rounded,
+                  Icons.center_focus_strong_rounded,
+                ][index],
+              ),
+              const SizedBox(height: 10),
             ],
             _ScoreExplanation(component: summary.overall, overall: true),
             const SizedBox(height: 8),
@@ -88,21 +96,34 @@ class ProvisionalScoringPanel extends StatelessWidget {
 }
 
 class _ScoreExplanation extends StatelessWidget {
-  const _ScoreExplanation({required this.component, this.overall = false});
+  const _ScoreExplanation({
+    required this.component,
+    this.overall = false,
+    this.icon = Icons.insights_rounded,
+  });
 
   final ProvisionalComponentScore component;
   final bool overall;
+  final IconData icon;
 
   @override
   Widget build(BuildContext context) {
     final available = component.isAvailable;
-    final title = Text(
-      component.label,
-      style: TextStyle(
-        color: navy,
-        fontSize: overall ? 17 : 15,
-        fontWeight: FontWeight.w900,
-      ),
+    final title = Row(
+      children: [
+        Icon(icon, color: available ? primaryBlue : mutedText, size: 20),
+        const SizedBox(width: 8),
+        Expanded(
+          child: Text(
+            component.label,
+            style: TextStyle(
+              color: navy,
+              fontSize: overall ? 17 : 15,
+              fontWeight: FontWeight.w800,
+            ),
+          ),
+        ),
+      ],
     );
     final scoreBadge = Container(
       padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 5),
@@ -123,9 +144,14 @@ class _ScoreExplanation extends StatelessWidget {
         ),
       ),
     );
-    return Padding(
+    return Container(
       key: Key('provisional_score_${_keyPart(component.label)}'),
-      padding: const EdgeInsets.symmetric(vertical: 10),
+      padding: const EdgeInsets.all(12),
+      decoration: BoxDecoration(
+        color: overall ? pageBackground : surface,
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(color: surfaceBorder),
+      ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
@@ -133,10 +159,14 @@ class _ScoreExplanation extends StatelessWidget {
             builder: (context, constraints) {
               final enlargedText =
                   MediaQuery.textScalerOf(context).scale(1) > 1.3;
-              if (constraints.maxWidth < 320 || enlargedText) {
+              if (constraints.maxWidth < 400 || enlargedText) {
                 return Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [title, const SizedBox(height: 7), scoreBadge],
+                  children: [
+                    title,
+                    const SizedBox(height: 7),
+                    Align(alignment: Alignment.centerRight, child: scoreBadge),
+                  ],
                 );
               }
               return Row(
@@ -149,6 +179,16 @@ class _ScoreExplanation extends StatelessWidget {
               );
             },
           ),
+          if (available) ...[
+            const SizedBox(height: 10),
+            LinearProgressIndicator(
+              value: component.score! / 100,
+              minHeight: 5,
+              backgroundColor: surfaceBorder,
+              color: primaryBlue,
+              borderRadius: BorderRadius.circular(8),
+            ),
+          ],
           const SizedBox(height: 6),
           if (component.measurement != 'Not available')
             Text(
@@ -175,7 +215,7 @@ class _ScoreExplanation extends StatelessWidget {
             Text(
               _shortReason(component.unavailableReason!, overall: overall),
               style: const TextStyle(
-                color: warningOrange,
+                color: Color(0xFF9A4D00),
                 fontSize: 12,
                 height: 1.35,
                 fontWeight: FontWeight.w700,
@@ -244,7 +284,7 @@ class _ScoreDetails extends StatelessWidget {
           Text(
             component.unavailableReason!,
             style: const TextStyle(
-              color: warningOrange,
+              color: Color(0xFF9A4D00),
               fontSize: 12,
               height: 1.35,
             ),
