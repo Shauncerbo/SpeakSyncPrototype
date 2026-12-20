@@ -71,9 +71,29 @@ void main() {
     await directory.delete();
   });
 
-  Uint8List audio([int value = 1]) => Uint8List.fromList([value, 0, value, 0]);
-  Uint8List overlappedAudio() => Uint8List((10 * 32000) + (750 * 32));
+  Uint8List audio([int value = 1]) =>
+      Uint8List.fromList([value, 0, value + 1, 0]);
+  Uint8List overlappedAudio() =>
+      Uint8List((10 * 32000) + (750 * 32))..[24000] = 1;
   String words(int count) => List.filled(count, 'word').join(' ');
+
+  test(
+    'silent fresh audio and overlap-only signal skip live requests',
+    () async {
+      service.accept(Uint8List(320000));
+      await Future<void>.delayed(const Duration(milliseconds: 20));
+      final overlapOnly = Uint8List(344000)..[0] = 1;
+      service.accept(overlapOnly);
+      await Future<void>.delayed(const Duration(milliseconds: 20));
+      expect(transcriber.paths, isEmpty);
+      expect(alerts, isEmpty);
+      expect(paceUpdates, isEmpty);
+      transcriber.responses.add(() async => 'kuan kuan');
+      service.accept(audio());
+      await _until(() => alerts.length == 2);
+      expect(alerts, ['kuan', 'kuan']);
+    },
+  );
 
   test('one DeepInfra chunk feeds both filler and pace', () async {
     var requests = 0;
@@ -295,7 +315,7 @@ void main() {
     expect(paceUpdates.single.classification, 'Target');
   });
 
-  test('adjacent identical transcripts are not alerted twice', () async {
+  test('identical non-overlapping speech is not discarded', () async {
     transcriber.responses.addAll([() async => 'Ano!', () async => 'ANO!']);
     service.accept(audio());
     await _until(
@@ -305,7 +325,7 @@ void main() {
     await _until(
       () => transcriber.paths.length == 2 && transcriber.active == 0,
     );
-    expect(alerts, ['ano']);
+    expect(alerts, ['ano', 'ano']);
   });
 
   test(
@@ -317,7 +337,7 @@ void main() {
         () async => 'before starting, kuan, continue',
       ]);
       for (var index = 0; index < 3; index++) {
-        service.accept(audio(index + 1));
+        service.accept(index == 0 ? audio() : overlappedAudio());
         await _until(
           () =>
               transcriber.paths.length == index + 1 && transcriber.active == 0,

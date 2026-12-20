@@ -4,6 +4,8 @@ import 'dart:io';
 
 import 'package:http/http.dart' as http;
 
+import 'transcription_audio_evidence.dart';
+
 enum GroqWhisperModel {
   turbo('whisper-large-v3-turbo'),
   largeV3('whisper-large-v3');
@@ -153,6 +155,19 @@ class GroqTranscriptionService {
         throw const TranscriptionException(
           TranscriptionFailureType.apiFailure,
           'The rehearsal audio is too large to transcribe.',
+        );
+      }
+      final evidence = await TranscriptionAudioEvidence.readAppWav(file);
+      if (evidence?.pcm.isEmpty == true) {
+        throw const TranscriptionException(
+          TranscriptionFailureType.missingAudio,
+          'The rehearsal audio contains no captured samples.',
+        );
+      }
+      if (evidence?.isSilent() == true) {
+        throw const TranscriptionException(
+          TranscriptionFailureType.emptyTranscript,
+          'No speech was detected in the rehearsal audio.',
         );
       }
 

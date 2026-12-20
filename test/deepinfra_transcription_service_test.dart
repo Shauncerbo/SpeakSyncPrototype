@@ -49,7 +49,8 @@ void main() {
         expect(body, contains('openai/whisper-large-v3'));
         expect(body, contains('name="temperature"'));
         expect(body, contains('name="response_format"'));
-        expect(body, contains('json'));
+        expect(body, contains('verbose_json'));
+        expect(body, contains('name="timestamp_granularities[]"'));
         expect(body, isNot(contains('name="language"')));
         expect(body, isNot(contains('name="prompt"')));
       },

@@ -80,7 +80,7 @@ class SavedRehearsalTile extends StatelessWidget {
                           ? 'Incomplete · Report unavailable'
                           : score == null
                           ? 'Not scored'
-                          : 'Provisional score · ${score.toStringAsFixed(2)} / 100',
+                          : 'Performance score · ${score.toStringAsFixed(2)} / 100',
                       style: TextStyle(
                         color: score == null ? mutedText : primaryBlue,
                         fontSize: 12,

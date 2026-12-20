@@ -584,7 +584,7 @@ class AboutScreen extends StatelessWidget {
                   icon: Icons.science_outlined,
                   title: 'Current analysis',
                   message:
-                      'Speech transcription uses ${AppConfig.transcriptionProviderName} and OpenAI Whisper. MediaPipe analyzes posture and head direction locally, not eye contact. Provisional scores and same-topic rankings are available when required measurements are valid; they are not academically validated.',
+                      'Speech transcription uses ${AppConfig.transcriptionProviderName} and OpenAI Whisper. MediaPipe analyzes posture and head direction locally, not eye contact. Performance scores and same-topic rankings are available when required measurements are valid. Researchers have confirmed expert acceptance of the scoring methodology; measurement accuracy and application performance still require physical-device validation.',
                   color: warningOrange,
                 ),
               ],

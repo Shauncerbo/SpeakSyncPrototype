@@ -30,7 +30,7 @@ class ProvisionalScoringPanel extends StatelessWidget {
                   SizedBox(width: 9),
                   Expanded(
                     child: Text(
-                      'Scores are provisional and not yet academically validated.',
+                      'Scoring methodology accepted by experts. Measurement accuracy and individual results still require physical-device validation.',
                       style: TextStyle(
                         color: Color(0xFF7A4A00),
                         fontSize: 13,

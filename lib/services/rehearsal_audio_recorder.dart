@@ -26,6 +26,7 @@ class RehearsalAudioRecorder {
     Future<Directory> Function()? temporaryDirectory,
     this.chunkDuration = defaultLiveChunkDuration,
     this.liveChunkOverlap = defaultLiveChunkOverlap,
+    this.capturePcmWithoutLiveChunks = false,
   }) : assert(chunkDuration > Duration.zero),
        assert(liveChunkOverlap >= Duration.zero),
        assert(liveChunkOverlap < chunkDuration),
@@ -36,6 +37,9 @@ class RehearsalAudioRecorder {
   final Future<Directory> Function() _temporaryDirectory;
   final Duration chunkDuration;
   final Duration liveChunkOverlap;
+  // A full 15-minute PCM WAV fits the app's DeepInfra upload cap. Keep the
+  // compressed path for other configurations with smaller upload limits.
+  final bool capturePcmWithoutLiveChunks;
   final _chunks = StreamController<Uint8List>.broadcast();
   Stream<Uint8List> get chunks => _chunks.stream;
   StreamSubscription<Uint8List>? _pcmSubscription;
@@ -46,6 +50,8 @@ class RehearsalAudioRecorder {
   String? _pcmPath;
   int _pcmBytes = 0;
   bool _streamMode = false;
+  bool _emitLiveChunks = false;
+  bool _stopRequested = false;
   Object? _pcmError;
   int? _pendingPcmByte;
   Pcm16SignalAnalyzer _signalAnalyzer = Pcm16SignalAnalyzer();
@@ -82,7 +88,7 @@ class RehearsalAudioRecorder {
       final path =
           '${directory.path}${Platform.pathSeparator}'
           'speaksync-${DateTime.now().microsecondsSinceEpoch}.m4a';
-      if (enableLiveChunks) {
+      if (enableLiveChunks || capturePcmWithoutLiveChunks) {
         try {
           final pcmPath = path.replaceFirst(RegExp(r'\.m4a$'), '.pcm');
           final stream = await _recorder.startStream(SpeechAudioConfig.pcm16);
@@ -91,12 +97,14 @@ class RehearsalAudioRecorder {
           _pcmFinished = Completer<void>();
           _pcmBytes = 0;
           _pcmError = null;
+          _stopRequested = false;
           _pendingPcmByte = null;
           _signalAnalyzer = Pcm16SignalAnalyzer();
           _lastCaptureQuality = null;
           _chunkBuffer = BytesBuilder(copy: true);
           _previousChunkTail = Uint8List(0);
           _streamMode = true;
+          _emitLiveChunks = enableLiveChunks;
           _pcmSubscription = stream.listen(
             _onPcmData,
             onError: (Object error) {
@@ -104,6 +112,11 @@ class RehearsalAudioRecorder {
               if (!_pcmFinished!.isCompleted) _pcmFinished!.complete();
             },
             onDone: () {
+              if (!_stopRequested) {
+                _pcmError ??= const AudioRecordingException(
+                  'Microphone stream ended before the rehearsal finished.',
+                );
+              }
               if (!_pcmFinished!.isCompleted) _pcmFinished!.complete();
             },
           );
@@ -149,6 +162,7 @@ class RehearsalAudioRecorder {
     }
     _pcmBytes += alignedBytes.length;
     _signalAnalyzer.addBytes(alignedBytes);
+    if (!_emitLiveChunks) return;
     final chunkSize =
         chunkDuration.inMicroseconds *
         WavAudio.bytesPerSecond ~/
@@ -228,10 +242,15 @@ class RehearsalAudioRecorder {
     if (!_started) return null;
     try {
       if (_streamMode) {
+        _stopRequested = true;
         await _recorder.stop();
         await _pcmFinished?.future.timeout(
           const Duration(seconds: 3),
-          onTimeout: () {},
+          onTimeout: () {
+            _pcmError ??= const AudioRecordingException(
+              'Microphone stream did not finish normally.',
+            );
+          },
         );
         await _pcmSubscription?.cancel();
         await _pcmSink?.close();
@@ -278,6 +297,7 @@ class RehearsalAudioRecorder {
   Future<void> cancel() async {
     if (!_started) return;
     try {
+      _stopRequested = true;
       await _recorder.cancel();
     } finally {
       _started = false;

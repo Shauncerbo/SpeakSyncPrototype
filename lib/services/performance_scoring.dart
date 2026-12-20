@@ -1,11 +1,8 @@
 import 'filler_analysis.dart';
 import 'speaking_pace.dart';
 
-/// The scoring framework is operational, but its researcher-designed rules are
-/// provisional and are not academically validated.
-///
-/// P1 proportional pace scoring is researcher-approved for prototype use.
-/// The P1 and bounded-linear filler rules are researcher-designed prototypes.
+/// Researchers confirmed expert acceptance of the existing scoring methodology.
+/// This does not establish measurement accuracy or physical-device validation.
 class PerformanceScoringPolicy {
   static const currentId = 'phase4b3.p1-proportional-v2';
   static const fillerId = 'phase4c.filler-bounded-linear-v1';
@@ -184,7 +181,7 @@ class PerformanceScoring {
       label: 'Overall Performance Score',
       score: validStored ? numericalOverallScore : null,
       measurement: validStored
-          ? 'Complete, provisional four-component result'
+          ? 'Complete four-component result'
           : 'Four-component result unavailable',
       calculation:
           '(Pace × 25%) + (Filler × 30%) + (Posture × 25%) + (Camera-Facing × 20%)',
@@ -345,7 +342,7 @@ class PerformanceScoring {
     required bool speechAudioIncomplete,
   }) {
     const calculation =
-        'Filler Score = max(0, 100 − 5 × fillers per minute), using the final transcript and actual rehearsal duration. Researcher-defined and provisional.';
+        'Filler Score = max(0, 100 − 5 × fillers per minute), using the final transcript and actual rehearsal duration.';
     if (speechAudioIncomplete) {
       return _unavailable(
         'Filler-Word Score',

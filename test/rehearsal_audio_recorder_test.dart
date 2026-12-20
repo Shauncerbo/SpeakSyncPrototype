@@ -119,6 +119,50 @@ void main() {
   });
 
   test(
+    'DeepInfra final-only PCM preserves silence without live chunks',
+    () async {
+      final directory = await Directory.systemTemp.createTemp('final-pcm-test');
+      addTearDown(() => directory.delete(recursive: true));
+      final native = _StreamRecorder();
+      final recorder = RehearsalAudioRecorder(
+        recorder: native,
+        temporaryDirectory: () async => directory,
+        capturePcmWithoutLiveChunks: true,
+      );
+      final chunks = <Uint8List>[];
+      final subscription = recorder.chunks.listen(chunks.add);
+      await recorder.start();
+      final original = Uint8List(320000)..[100] = 2;
+      native.stream.add(original);
+      final path = (await recorder.stop())!;
+      expect(path, endsWith('.wav'));
+      final wav = await File(path).readAsBytes();
+      expect(wav.sublist(44), original);
+      expect(chunks, isEmpty);
+      expect(native.paths, isEmpty);
+      await subscription.cancel();
+      await recorder.deleteTemporaryFile(path);
+      await recorder.dispose();
+    },
+  );
+
+  test('premature stream completion is not a valid silent recording', () async {
+    final directory = await Directory.systemTemp.createTemp('premature-pcm');
+    addTearDown(() => directory.delete(recursive: true));
+    final native = _StreamRecorder();
+    final recorder = RehearsalAudioRecorder(
+      recorder: native,
+      temporaryDirectory: () async => directory,
+    );
+    await recorder.start(enableLiveChunks: true);
+    native.stream.add(Uint8List(32000));
+    await native.stream.close();
+    await expectLater(recorder.stop(), throwsA(isA<AudioRecordingException>()));
+    expect(directory.listSync(), isEmpty);
+    await recorder.dispose();
+  });
+
+  test(
     'live chunks overlap while the complete WAV keeps each sample once',
     () async {
       final directory = await Directory.systemTemp.createTemp(

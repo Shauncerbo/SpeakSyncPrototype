@@ -259,7 +259,7 @@ class _TopicTile extends StatelessWidget {
                     if (best != null) ...[
                       const SizedBox(height: 6),
                       Text(
-                        'Best Attempt ${group.attemptNumberFor(best.id)} · ${best.rankableOverallScore!.toStringAsFixed(2)} (provisional)',
+                        'Best Attempt ${group.attemptNumberFor(best.id)} · ${best.rankableOverallScore!.toStringAsFixed(2)} / 100',
                         style: const TextStyle(
                           color: primaryBlue,
                           fontSize: 12,

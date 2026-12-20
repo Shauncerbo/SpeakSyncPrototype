@@ -8,6 +8,7 @@ import 'filler_analysis.dart';
 import 'groq_transcription_service.dart';
 import 'rehearsal_audio_recorder.dart';
 import 'speaking_pace.dart';
+import 'transcription_audio_evidence.dart';
 import 'wav_audio.dart';
 
 class LivePaceUpdate {
@@ -99,6 +100,12 @@ class LiveFillerFeedbackService {
   Future<void> _process(_QueuedLiveChunk chunk) async {
     String? path;
     try {
+      // Old overlap audio alone must not trigger another live result.
+      if (TranscriptionAudioEvidence(chunk.pcm).isSilent(
+        start: chunk.overlap.inMicroseconds / Duration.microsecondsPerSecond,
+      )) {
+        return;
+      }
       final directory = await _temporaryDirectory();
       path =
           '${directory.path}${Platform.pathSeparator}'
@@ -159,13 +166,15 @@ class LiveFillerFeedbackService {
       // Exact suffix/prefix removal is a conservative fallback. Only compare
       // consecutive processed chunks so a dropped pending request cannot make
       // unrelated later speech look duplicated.
-      final repeatedPrefixEnd = isConsecutive
+      final repeatedPrefixEnd = isConsecutive && overlap > Duration.zero
           ? _repeatedPrefixEnd(_lastTranscript, normalized)
           : 0;
-      novelTranscript = normalized.substring(repeatedPrefixEnd).trim();
-      // A non-overlapping response (including existing test doubles) has no
-      // carried audio to subtract from WPM. Keep exact-text suppression for
-      // filler alerts, but use its complete text for pace.
+      // Identical complete responses are ambiguous without timestamps: they
+      // could be a deliberate repeated utterance in the new audio.
+      novelTranscript = repeatedPrefixEnd == normalized.length
+          ? normalized
+          : normalized.substring(repeatedPrefixEnd).trim();
+      // Without overlap, identical text may be genuinely repeated speech.
       paceTranscript = overlap > Duration.zero ? novelTranscript : normalized;
     }
     _lastTranscript = normalized;

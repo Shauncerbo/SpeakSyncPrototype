@@ -1585,7 +1585,11 @@ class _RehearsalScreenState extends State<RehearsalScreen> {
   void initState() {
     super.initState();
     _postureClock = widget.rehearsalClock ?? Stopwatch();
-    _audioRecorder = widget.audioRecorder ?? RehearsalAudioRecorder();
+    _audioRecorder =
+        widget.audioRecorder ??
+        RehearsalAudioRecorder(
+          capturePcmWithoutLiveChunks: !AppConfig.usesGroq,
+        );
     _ambientNoise = widget.ambientNoiseService ?? AmbientNoiseService();
     _internetConnectivity =
         widget.internetConnectivity ?? const InternetConnectivityService();

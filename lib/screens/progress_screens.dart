@@ -335,7 +335,7 @@ class _RankingCard extends StatelessWidget {
           ),
         ),
         const Text(
-          'PROVISIONAL SCORE',
+          'PERFORMANCE SCORE',
           style: TextStyle(
             color: mutedText,
             fontSize: 10,
@@ -532,7 +532,7 @@ class TopicAttemptsScreen extends StatelessWidget {
                       ? 'One eligible attempt'
                       : 'Ranking unavailable',
                   message: group.rankingAvailable
-                      ? 'Provisional Overall Score: ${bestAttempt!.rankableOverallScore!.toStringAsFixed(2)}. ${group.bestAttemptTieNote ?? 'Limited visual coverage may affect comparisons.'}'
+                      ? 'Overall Performance Score: ${bestAttempt!.rankableOverallScore!.toStringAsFixed(2)}. ${group.bestAttemptTieNote ?? 'Limited visual coverage may affect comparisons.'}'
                       : group.rankedAttempts.length == 1
                       ? 'Complete another eligible attempt to compare scores.'
                       : 'Ranking unavailable until valid scores are available.',
@@ -540,10 +540,10 @@ class TopicAttemptsScreen extends StatelessWidget {
                 ),
                 if (group.rankingAvailable) ...[
                   const SizedBox(height: 24),
-                  const SectionHeader('Provisional ranking'),
+                  const SectionHeader('Attempt ranking'),
                   const SizedBox(height: 6),
                   const Text(
-                    'Individual comparison only. Results and visual coverage are not academically validated.',
+                    'Individual comparison only. Measurement accuracy and visual coverage still require device validation.',
                     style: TextStyle(color: Color(0xFF617085), fontSize: 12),
                   ),
                   const SizedBox(height: 6),
@@ -663,7 +663,7 @@ class _TopicAttemptCard extends StatelessWidget {
         !session.isIncompleteRehearsal;
     String? scoreText(double? score) => !scoreAllowed || score == null
         ? null
-        : 'Provisional score: ${score.toStringAsFixed(2)}';
+        : 'Performance score: ${score.toStringAsFixed(2)}';
     final fillerAnalysis = session.fillerAnalysis;
     final fillersAvailable =
         session.monitorFillers &&
@@ -730,7 +730,7 @@ class _TopicAttemptCard extends StatelessWidget {
                 runSpacing: 8,
                 children: [
                   _AttemptMetric(
-                    label: 'Provisional overall',
+                    label: 'Overall Performance Score',
                     value:
                         (scoreAllowed ? scoring.overall.score : null)
                             ?.toStringAsFixed(2) ??

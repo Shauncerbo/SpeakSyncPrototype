@@ -116,7 +116,7 @@ class CoachingTipsPanel extends StatelessWidget {
           ),
           children: const [
             Text(
-              'Speech recognition can miss words, and detected filler expressions may be meaningful in context. Visual results use valid analysis time only; camera-facing estimates head direction, not eye contact. These criteria are provisional.',
+              'Speech recognition can miss words, and detected filler expressions may be meaningful in context. Visual results use valid analysis time only; camera-facing estimates head direction, not eye contact. Measurement accuracy still requires device testing.',
             ),
           ],
         ),

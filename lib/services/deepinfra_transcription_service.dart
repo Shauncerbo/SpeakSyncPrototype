@@ -5,6 +5,7 @@ import 'dart:io';
 import 'package:http/http.dart' as http;
 
 import 'groq_transcription_service.dart';
+import 'transcription_audio_evidence.dart';
 
 /// DeepInfra uses the existing transcript interface so live feedback and the
 /// authoritative final transcript keep their established consumers.
@@ -34,14 +35,15 @@ class DeepInfraTranscriptionService extends GroqTranscriptionService {
   final Duration retryDelay;
 
   @override
-  Future<String> transcribe(String audioPath) => _send(audioPath);
+  Future<String> transcribe(String audioPath) async =>
+      (await _send(audioPath)).text;
 
   @override
   Future<GroqTranscriptionResult> transcribeWithWordTimestamps(
     String audioPath,
-  ) async => GroqTranscriptionResult(text: await _send(audioPath));
+  ) => _send(audioPath);
 
-  Future<String> _send(String audioPath) async {
+  Future<GroqTranscriptionResult> _send(String audioPath) async {
     try {
       if (_key.isEmpty) {
         throw const TranscriptionException(
@@ -71,12 +73,31 @@ class DeepInfraTranscriptionService extends GroqTranscriptionService {
           'The rehearsal audio exceeds the app upload limit.',
         );
       }
+      final evidence = await TranscriptionAudioEvidence.readAppWav(file);
+      if (evidence?.pcm.isEmpty == true) {
+        throw const TranscriptionException(
+          TranscriptionFailureType.missingAudio,
+          'The rehearsal audio contains no captured samples.',
+        );
+      }
+      if (evidence?.isSilent() == true) {
+        throw const TranscriptionException(
+          TranscriptionFailureType.emptyTranscript,
+          'No speech was detected in the rehearsal audio.',
+        );
+      }
       for (var attempt = 0; ; attempt++) {
         final request = http.MultipartRequest('POST', endpoint)
           ..headers['Authorization'] = 'Bearer $_key'
           ..fields['model'] = model
           ..fields['temperature'] = '0'
-          ..fields['response_format'] = 'json';
+          ..fields['response_format'] = 'verbose_json'
+          ..fields['timestamp_granularities[]'] = 'word';
+        // The API accepts repeated multipart fields for the two granularities.
+        // MultipartFile.fromString without a filename is a second form field.
+        request.files.add(
+          http.MultipartFile.fromString('timestamp_granularities[]', 'segment'),
+        );
         request.files.add(
           await http.MultipartFile.fromPath(
             'file',
@@ -125,14 +146,14 @@ class DeepInfraTranscriptionService extends GroqTranscriptionService {
             'DeepInfra did not return transcript text.',
           );
         }
-        final text = (decoded['text'] as String).trim();
-        if (text.isEmpty) {
+        final result = _supportedTranscript(decoded, evidence);
+        if (result.text.isEmpty) {
           throw const TranscriptionException(
             TranscriptionFailureType.emptyTranscript,
             'No speech was detected in the rehearsal audio.',
           );
         }
-        return text;
+        return result;
       }
     } on TranscriptionException {
       rethrow;
@@ -162,6 +183,134 @@ class DeepInfraTranscriptionService extends GroqTranscriptionService {
         'Transcription failed. The rehearsal report can still continue.',
       );
     }
+  }
+
+  /// Whisper's reference decoder combines high no-speech probability with
+  /// low token confidence (0.6 / -1.0). Do not apply either alone, or assume
+  /// that DeepInfra always supplies these optional diagnostics.
+  static bool _noSpeech(Map segment) {
+    final probability = segment['no_speech_prob'];
+    final logProbability = segment['avg_logprob'];
+    return probability is num &&
+        probability.isFinite &&
+        probability > .6 &&
+        probability <= 1 &&
+        logProbability is num &&
+        logProbability.isFinite &&
+        logProbability < -1;
+  }
+
+  static (double, double)? _interval(Map item) {
+    final start = item['start'];
+    final end = item['end'];
+    if (start is! num ||
+        end is! num ||
+        !start.isFinite ||
+        !end.isFinite ||
+        start < 0 ||
+        end <= start) {
+      return null;
+    }
+    return (start.toDouble(), end.toDouble());
+  }
+
+  static GroqTranscriptionResult _supportedTranscript(
+    Map decoded,
+    TranscriptionAudioEvidence? evidence,
+  ) {
+    var text = (decoded['text'] as String).trim();
+    final rejected = <(double, double)>[];
+    final segments = decoded['segments'];
+    var segmentsChanged = false;
+    // Only rebuild text from a complete segment representation. Missing or
+    // malformed optional metadata must not silently erase legitimate speech.
+    String compact(String value) => value.replaceAll(RegExp(r'\s+'), '');
+    if (segments is List &&
+        segments.isNotEmpty &&
+        segments.every(
+          (item) =>
+              item is Map && item['text'] is String && _interval(item) != null,
+        ) &&
+        compact(segments.map((item) => item['text'] as String).join()) ==
+            compact(text)) {
+      final accepted = <String>[];
+      final seen = <(double, double, String)>{};
+      for (final item in segments.cast<Map>()) {
+        final interval = _interval(item)!;
+        final segmentText = (item['text'] as String).trim();
+        if (_noSpeech(item) ||
+            evidence?.isSilent(start: interval.$1, end: interval.$2) == true) {
+          rejected.add(interval);
+        } else if (seen.add((interval.$1, interval.$2, segmentText))) {
+          accepted.add(segmentText);
+        }
+      }
+      if (accepted.length != segments.length) {
+        text = accepted.join(' ').trim();
+        segmentsChanged = true;
+      }
+    }
+    final words = <GroqTranscribedWord>[];
+    final seenWords = <(double, double, String)>{};
+    final rawWords = decoded['words'];
+    if (rawWords is List) {
+      for (final item in rawWords) {
+        if (item is! Map) continue;
+        final interval = _interval(item);
+        final word = item['word'] ?? item['text'];
+        if (interval == null || word is! String || word.trim().isEmpty) {
+          continue;
+        }
+        final midpoint = (interval.$1 + interval.$2) / 2;
+        if (rejected.any(
+              (range) => midpoint >= range.$1 && midpoint < range.$2,
+            ) ||
+            evidence?.isSilent(start: interval.$1, end: interval.$2) == true) {
+          continue;
+        }
+        if (seenWords.add((interval.$1, interval.$2, word.trim()))) {
+          words.add(
+            GroqTranscribedWord(
+              word: word.trim(),
+              startSeconds: interval.$1,
+              endSeconds: interval.$2,
+            ),
+          );
+        }
+      }
+      // Keep the final and timestamped forms consistent. Only use complete
+      // word metadata; avoid replacing punctuation or contractions by default.
+      final wordText = words.map((word) => word.word).join(' ');
+      // Providers can omit punctuation from word-level metadata. Compare
+      // lexical tokens, never replace the original text merely for formatting.
+      String lexical(String value) =>
+          RegExp(
+                r"[\p{L}\p{M}\p{N}]+(?:['’][\p{L}\p{M}\p{N}]+)*",
+                unicode: true,
+              )
+              .allMatches(value.toLowerCase())
+              .map((match) => match.group(0))
+              .join(' ');
+      if (!segmentsChanged &&
+          rawWords.isNotEmpty &&
+          rawWords.every(
+            (item) =>
+                item is Map &&
+                (item['word'] ?? item['text']) is String &&
+                _interval(item) != null,
+          ) &&
+          lexical(
+                rawWords
+                    .map((item) => (item['word'] ?? item['text']) as String)
+                    .join(' '),
+              ) ==
+              lexical((decoded['text'] as String).trim()) &&
+          words.length != rawWords.length) {
+        text = wordText;
+      }
+      if (lexical(wordText) != lexical(text)) words.clear();
+    }
+    return GroqTranscriptionResult(text: text, words: List.unmodifiable(words));
   }
 
   @override

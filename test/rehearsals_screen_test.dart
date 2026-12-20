@@ -100,7 +100,7 @@ void main() {
         find.text('Ranking unavailable until valid scores are available.'),
         findsOneWidget,
       );
-      expect(find.text('Provisional score: 100.00'), findsWidgets);
+      expect(find.text('Performance score: 100.00'), findsWidgets);
       await tester.ensureVisible(find.byKey(const Key('practice_topic_again')));
       await tester.pumpAndSettle();
       await tester.tap(find.byKey(const Key('practice_topic_again')));

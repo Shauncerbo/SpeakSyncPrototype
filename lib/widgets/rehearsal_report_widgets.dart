@@ -57,7 +57,7 @@ class RehearsalReportSummary extends StatelessWidget {
               child: Column(
                 children: [
                   const Text(
-                    'PROVISIONAL OVERALL SCORE',
+                    'OVERALL PERFORMANCE SCORE',
                     textAlign: TextAlign.center,
                     style: TextStyle(
                       color: mutedText,
@@ -102,7 +102,7 @@ class RehearsalReportSummary extends StatelessWidget {
                         ? 'Demo example, not student results'
                         : score == null
                         ? 'Measured feedback · Overall unavailable'
-                        : 'Provisional score · Not academically validated',
+                        : 'Performance score · Measurement accuracy requires device testing',
                     textAlign: TextAlign.center,
                     style: const TextStyle(
                       color: mutedText,

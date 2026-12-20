@@ -49,7 +49,9 @@ void main() {
           findsOneWidget,
         );
         expect(
-          find.text('Provisional score · Not academically validated'),
+          find.text(
+            'Performance score · Measurement accuracy requires device testing',
+          ),
           findsOneWidget,
         );
         expect(find.byType(VisualMeasurementCards), findsOneWidget);

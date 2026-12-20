@@ -99,7 +99,7 @@ void main() {
       expect(find.text('2'), findsOneWidget);
       expect(find.text('Latest rehearsal'), findsOneWidget);
       expect(find.text('Coaching tip'), findsNothing);
-      expect(find.text('Provisional score · 92.50 / 100'), findsOneWidget);
+      expect(find.text('Performance score · 92.50 / 100'), findsOneWidget);
       await tester.ensureVisible(find.text('View all'));
       await tester.pumpAndSettle();
       await tester.tap(find.text('View all'));

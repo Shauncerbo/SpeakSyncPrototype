@@ -93,7 +93,10 @@ void main() {
         await tester.tap(find.text('Public Speaking · Impromptu').last);
         await tester.pumpAndSettle();
         expect(find.text('Best Attempt: Attempt 2'), findsOneWidget);
-        expect(find.textContaining('95.00 / 100 provisional'), findsOneWidget);
+        expect(
+          find.textContaining('95.00 / 100 Overall Performance Score'),
+          findsOneWidget,
+        );
         expect(find.text('+10.00 pts · Improved'), findsOneWidget);
         expect(find.text('Performance Insights'), findsOneWidget);
         expect(find.byKey(const ValueKey('trend_overall_1')), findsOneWidget);

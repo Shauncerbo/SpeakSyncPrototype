@@ -87,7 +87,7 @@ class _TopicProgressAnalyticsState extends State<TopicProgressAnalytics> {
             icon: Icons.emoji_events_outlined,
             title: 'Best Attempt: Attempt ${group.attemptNumberFor(best.id)}',
             message:
-                '${best.rankableOverallScore!.toStringAsFixed(2)} / 100 provisional Overall Score · ${formatDate(best.dateTime)}${group.bestAttemptTieNote == null ? '' : '\n${group.bestAttemptTieNote}'}',
+                '${best.rankableOverallScore!.toStringAsFixed(2)} / 100 Overall Performance Score · ${formatDate(best.dateTime)}${group.bestAttemptTieNote == null ? '' : '\n${group.bestAttemptTieNote}'}',
             color: accentTeal,
           )
         else
@@ -102,7 +102,7 @@ class _TopicProgressAnalyticsState extends State<TopicProgressAnalytics> {
         const SectionHeader('Performance trends'),
         const SizedBox(height: 6),
         const Text(
-          'Provisional scores out of 100, using eligible saved measurements. Missing scores are not zero. Overall scores require ranking eligibility; limited visual coverage may affect comparisons.',
+          'Performance scores out of 100, using eligible saved measurements. Missing scores are not zero. Overall scores require ranking eligibility; limited visual coverage may affect comparisons.',
           style: TextStyle(color: mutedText, fontSize: 13),
         ),
         const SizedBox(height: 10),
@@ -405,7 +405,7 @@ class _PerformanceBaseline extends StatelessWidget {
         const SectionHeader('Performance Baseline'),
         const SizedBox(height: 6),
         Text(
-          'Attempt $attemptNumber · ${formatDate(session.dateTime)} · Provisional scores',
+          'Attempt $attemptNumber · ${formatDate(session.dateTime)} · Performance scores',
           style: const TextStyle(color: mutedText, fontSize: 13),
         ),
         if (session.speechAudioIncomplete == null) ...[

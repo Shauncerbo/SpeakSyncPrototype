@@ -356,9 +356,16 @@ void main() {
     expect(find.text('80.00 / 100'), findsOneWidget);
     expect(find.text('75.00 / 100'), findsOneWidget);
     expect(
-      find.textContaining('not yet academically validated'),
+      find.textContaining(
+        'Measurement accuracy and individual results still require physical-device validation',
+      ),
       findsOneWidget,
     );
+    expect(
+      find.textContaining('Scoring methodology accepted by experts'),
+      findsOneWidget,
+    );
+    expect(find.textContaining('Scores are provisional'), findsNothing);
     expect(find.text('Good'), findsNWidgets(2));
     expect(find.textContaining('Table 7 category:'), findsNothing);
     expect(find.textContaining('Pace policy:'), findsNothing);
