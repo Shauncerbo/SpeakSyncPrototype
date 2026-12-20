@@ -165,7 +165,7 @@ void main() {
     expect(find.text('82/100'), findsNothing);
     expect(find.text('+6 pts'), findsNothing);
     await render(tester, const ProgressScreen(), state);
-    expect(find.text('Ranking unavailable'), findsOneWidget);
+    expect(find.text('No saved completed attempts'), findsOneWidget);
     expect(find.text('Topic progress'), findsOneWidget);
     expect(find.text('BEST REHEARSAL'), findsNothing);
     expect(find.textContaining('Best Attempt'), findsNothing);
@@ -210,7 +210,7 @@ void main() {
     tester,
   ) async {
     await render(tester, const ProgressScreen(), AppState());
-    expect(find.textContaining('No eligible scores yet.'), findsOneWidget);
+    expect(find.text('No saved completed attempts'), findsOneWidget);
     expect(find.byType(LinearProgressIndicator), findsNothing);
   });
 

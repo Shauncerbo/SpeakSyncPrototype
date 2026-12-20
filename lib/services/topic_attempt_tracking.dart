@@ -1,8 +1,36 @@
 import '../models/practice_session.dart';
 import '../storage/hive_box_names.dart';
 import 'speaking_pace.dart';
+import 'performance_scoring.dart';
 
 enum TopicMetricTrend { improved, declined, unchanged }
+
+/// Full-precision values extracted from already eligible rehearsal reports.
+/// Constructing a comparison key alone does not grant ranking eligibility.
+class TopicRankingEvidence {
+  const TopicRankingEvidence({
+    required this.overallScore,
+    required this.fillersPerMinute,
+    required this.wordsPerMinute,
+    required this.posturePercentage,
+    required this.date,
+    required this.sessionId,
+  });
+
+  final double overallScore;
+  final double fillersPerMinute;
+  final double wordsPerMinute;
+  final double posturePercentage;
+  final DateTime date;
+  final String sessionId;
+}
+
+enum _RankingCriterion { overall, fillers, pace, posture, timestamp, sessionId }
+
+typedef _RankedAttempt = ({
+  PracticeSession session,
+  TopicRankingEvidence evidence,
+});
 
 class TopicMetricComparison {
   const TopicMetricComparison({
@@ -41,49 +69,141 @@ class TopicAttemptGroup {
   PracticeSession get firstAttempt => attempts.first;
   PracticeSession get latestAttempt => attempts.last;
 
+  /// Genuine, completed, locally saved attempts. History still includes
+  /// incomplete and older unverified records with their original numbers.
+  late final List<PracticeSession> completedAttempts = List.unmodifiable(
+    attempts.where(
+      (attempt) => TopicAttemptTracking.isCompletedStudentRehearsal(
+        attempt,
+        ownerUserId,
+      ),
+    ),
+  );
+
+  bool get hasComparableSavedEndpoints =>
+      attempts.length >= 2 &&
+      TopicAttemptTracking.isCompletedStudentRehearsal(
+        firstAttempt,
+        ownerUserId,
+      ) &&
+      TopicAttemptTracking.isCompletedStudentRehearsal(
+        latestAttempt,
+        ownerUserId,
+      );
+
+  /// Do not substitute a different first/latest endpoint when one is missing.
+  /// Unknown capture completeness cannot establish comparable speech data.
+  List<TopicMetricComparison> get savedDeliveryComparisons {
+    if (!hasComparableSavedEndpoints) return const [];
+    return _deliveryComparisons(requireCompleteSpeech: true);
+  }
+
   int attemptNumberFor(String sessionId) {
     final index = attempts.indexWhere((attempt) => attempt.id == sessionId);
     return index < 0 ? 0 : index + 1;
   }
 
   /// Provisional individual rankings use the full-precision, revalidated score.
-  late final List<PracticeSession> rankedAttempts = _buildRanking();
+  late final List<_RankedAttempt> _rankedEntries = _buildRanking();
+  late final List<PracticeSession> rankedAttempts = List.unmodifiable(
+    _rankedEntries.map((entry) => entry.session),
+  );
 
-  List<PracticeSession> _buildRanking() {
-    final ranked = <({PracticeSession session, double score})>[];
+  List<_RankedAttempt> _buildRanking() {
+    final ranked = <_RankedAttempt>[];
     for (final attempt in attempts) {
-      if (ownerUserId == AppUserIds.demo ||
-          attempt.ownerUserId != ownerUserId ||
-          attempt.id.trim().isEmpty ||
+      if (!TopicAttemptTracking.isCompletedStudentRehearsal(
+            attempt,
+            ownerUserId,
+          ) ||
           !const {
             'prepared',
             'persuasive',
             'impromptu',
-          }.contains(attempt.speechType.trim().toLowerCase()) ||
-          !attempt.isStoredRehearsal ||
-          attempt.isPrototypeData ||
-          attempt.isDemoSession) {
+          }.contains(attempt.speechType.trim().toLowerCase())) {
         continue;
       }
       final score = attempt.rankableOverallScore;
-      if (score != null) ranked.add((session: attempt, score: score));
-    }
-    ranked.sort((a, b) {
-      return TopicAttemptTracking.compareRanking(
-        aScore: a.score,
-        aDate: a.session.dateTime,
-        aId: a.session.id,
-        bScore: b.score,
-        bDate: b.session.dateTime,
-        bId: b.session.id,
+      if (score == null) continue;
+      // The existing complete-case evaluator already requires a verified
+      // positive WPM, nonnegative filler frequency, and precise visual times.
+      // Use that same evidence without relying on rounded display percentages.
+      final wpm = _measuredWpm(attempt);
+      final fillers = _measuredFillersPerMinute(attempt);
+      final posture = PerformanceScoring.preciseVisualScore(
+        numeratorMicroseconds: attempt.postureAcceptableMicroseconds,
+        denominatorMicroseconds: attempt.postureValidMicroseconds,
+        duration: attempt.duration,
+        minimumValidDuration: const Duration(
+          seconds: PerformanceScoringPolicy.overallMinimumPostureSeconds,
+        ),
       );
-    });
-    return List.unmodifiable(ranked.map((entry) => entry.session));
+      // Defensive check of evidence already implied by eligibility. Never
+      // substitute zero for missing measurements or use legacy rounded scores.
+      if (!score.isFinite ||
+          wpm == null ||
+          !wpm.isFinite ||
+          wpm <= 0 ||
+          fillers == null ||
+          !fillers.isFinite ||
+          fillers < 0 ||
+          posture == null ||
+          !posture.isFinite ||
+          posture < 0 ||
+          posture > 100) {
+        continue;
+      }
+      ranked.add((
+        session: attempt,
+        evidence: TopicRankingEvidence(
+          overallScore: score,
+          fillersPerMinute: fillers,
+          wordsPerMinute: wpm,
+          posturePercentage: posture,
+          date: attempt.dateTime,
+          sessionId: attempt.id,
+        ),
+      ));
+    }
+    ranked.sort(
+      (a, b) => TopicAttemptTracking.compareRanking(a.evidence, b.evidence),
+    );
+    return List.unmodifiable(ranked);
   }
 
   bool get rankingAvailable => rankedAttempts.length >= 2;
   PracticeSession? get bestAttempt =>
       rankingAvailable ? rankedAttempts.first : null;
+
+  /// Explain a tied or display-rounded top score without implying a larger
+  /// numerical result or treating administrative ordering as better speech.
+  String? get bestAttemptTieNote {
+    if (!rankingAvailable) return null;
+    final best = _rankedEntries[0].evidence;
+    final next = _rankedEntries[1].evidence;
+    if (best.overallScore != next.overallScore) {
+      return best.overallScore.toStringAsFixed(2) ==
+              next.overallScore.toStringAsFixed(2)
+          ? 'Displayed scores match after rounding; the higher unrounded overall score ranks first.'
+          : null;
+    }
+    return switch (TopicAttemptTracking._rankingDecision(
+      best,
+      next,
+    ).criterion) {
+      _RankingCriterion.fillers =>
+        'Overall scores are tied. Lower filler frequency breaks the tie.',
+      _RankingCriterion.pace =>
+        'Overall scores are tied. Speaking pace closer to the target range breaks the tie.',
+      _RankingCriterion.posture =>
+        'Overall scores are tied. Higher acceptable-posture percentage breaks the tie.',
+      _RankingCriterion.timestamp =>
+        'Performance criteria are tied. The newer rehearsal is listed first for administrative ordering, not better measured performance.',
+      _RankingCriterion.sessionId =>
+        'Performance criteria and timestamp are tied. Session ID determines the order only, not better measured performance.',
+      _RankingCriterion.overall => null,
+    };
+  }
 
   int? performanceRankFor(String sessionId) {
     if (!rankingAvailable) return null;
@@ -93,17 +213,30 @@ class TopicAttemptGroup {
     return index < 0 ? null : index + 1;
   }
 
-  List<TopicMetricComparison> get improvementComparisons {
+  List<TopicMetricComparison> get improvementComparisons =>
+      _deliveryComparisons();
+
+  List<TopicMetricComparison> _deliveryComparisons({
+    bool requireCompleteSpeech = false,
+  }) {
     if (attempts.length < 2) return const [];
     final first = firstAttempt;
     final latest = latestAttempt;
     final comparisons = <TopicMetricComparison>[];
 
-    final firstWpm = _measuredWpm(first);
-    final latestWpm = _measuredWpm(latest);
+    final speechComparable =
+        !requireCompleteSpeech ||
+        (first.speechAudioIncomplete == false &&
+            latest.speechAudioIncomplete == false);
+    final firstWpm = speechComparable ? _measuredWpm(first) : null;
+    final latestWpm = speechComparable ? _measuredWpm(latest) : null;
     if (firstWpm != null && latestWpm != null) {
-      final firstDistance = _paceDistanceFromTarget(firstWpm);
-      final latestDistance = _paceDistanceFromTarget(latestWpm);
+      final firstDistance = TopicAttemptTracking.paceDistanceFromTarget(
+        firstWpm,
+      );
+      final latestDistance = TopicAttemptTracking.paceDistanceFromTarget(
+        latestWpm,
+      );
       final distanceChange = firstDistance - latestDistance;
       final trend = _trendFromChange(distanceChange);
       final summary = switch (trend) {
@@ -128,8 +261,12 @@ class TopicAttemptGroup {
       );
     }
 
-    final firstFillers = _measuredFillersPerMinute(first);
-    final latestFillers = _measuredFillersPerMinute(latest);
+    final firstFillers = speechComparable
+        ? _measuredFillersPerMinute(first)
+        : null;
+    final latestFillers = speechComparable
+        ? _measuredFillersPerMinute(latest)
+        : null;
     if (firstFillers != null && latestFillers != null) {
       final improvement = firstFillers - latestFillers;
       final trend = _trendFromChange(improvement);
@@ -226,16 +363,6 @@ class TopicAttemptGroup {
     return session.fillerAnalysis.perMinute;
   }
 
-  static double _paceDistanceFromTarget(double wpm) {
-    if (wpm < SpeakingPace.targetMinimumWpm) {
-      return SpeakingPace.targetMinimumWpm - wpm;
-    }
-    if (wpm > SpeakingPace.targetMaximumWpm) {
-      return wpm - SpeakingPace.targetMaximumWpm;
-    }
-    return 0;
-  }
-
   static TopicMetricTrend _trendFromChange(double change) {
     if (change > .05) return TopicMetricTrend.improved;
     if (change < -.05) return TopicMetricTrend.declined;
@@ -252,6 +379,20 @@ class TopicAttemptGroup {
 
 class TopicAttemptTracking {
   const TopicAttemptTracking._();
+
+  static bool isCompletedStudentRehearsal(
+    PracticeSession session,
+    String? userId,
+  ) =>
+      userId != null &&
+      userId.isNotEmpty &&
+      userId != AppUserIds.demo &&
+      session.ownerUserId == userId &&
+      session.id.trim().isNotEmpty &&
+      session.isStoredRehearsal &&
+      !session.isDemoSession &&
+      !session.isPrototypeData &&
+      !session.isIncompleteRehearsal;
 
   static List<TopicAttemptGroup> groupSessions(
     Iterable<PracticeSession> sessions, {
@@ -304,22 +445,54 @@ class TopicAttemptTracking {
     return null;
   }
 
-  /// Full precision descending, then newest first, then session ID ascending.
-  /// This comparator does not grant eligibility to its inputs.
-  static int compareRanking({
-    required double aScore,
-    required DateTime aDate,
-    required String aId,
-    required double bScore,
-    required DateTime bDate,
-    required String bId,
-  }) {
-    // IEEE signed zero is one mathematical score, not a distinct ranking.
-    final scoreOrder = aScore == bScore ? 0 : bScore.compareTo(aScore);
-    if (scoreOrder != 0) return scoreOrder;
-    final dateOrder = bDate.compareTo(aDate);
-    return dateOrder != 0 ? dateOrder : aId.compareTo(bId);
+  /// Phase 6B: apply performance-based criteria before administrative fallbacks.
+  /// No display rounding or epsilon is used to establish a tie.
+  static int compareRanking(TopicRankingEvidence a, TopicRankingEvidence b) =>
+      _rankingDecision(a, b).order;
+
+  static int _ascending(double a, double b) => a == b ? 0 : a.compareTo(b);
+
+  static ({int order, _RankingCriterion criterion}) _rankingDecision(
+    TopicRankingEvidence a,
+    TopicRankingEvidence b,
+  ) {
+    final overall = _ascending(b.overallScore, a.overallScore);
+    if (overall != 0) {
+      return (order: overall, criterion: _RankingCriterion.overall);
+    }
+    final fillers = _ascending(a.fillersPerMinute, b.fillersPerMinute);
+    if (fillers != 0) {
+      return (order: fillers, criterion: _RankingCriterion.fillers);
+    }
+    final pace = _ascending(
+      paceDistanceFromTarget(a.wordsPerMinute),
+      paceDistanceFromTarget(b.wordsPerMinute),
+    );
+    if (pace != 0) return (order: pace, criterion: _RankingCriterion.pace);
+    final posture = _ascending(b.posturePercentage, a.posturePercentage);
+    if (posture != 0) {
+      return (order: posture, criterion: _RankingCriterion.posture);
+    }
+    final date = b.date.compareTo(a.date);
+    if (date != 0) return (order: date, criterion: _RankingCriterion.timestamp);
+    return (
+      order: a.sessionId.compareTo(b.sessionId),
+      criterion: _RankingCriterion.sessionId,
+    );
   }
+
+  static double paceDistanceFromTarget(double wpm) {
+    if (wpm < SpeakingPace.targetMinimumWpm) {
+      return SpeakingPace.targetMinimumWpm - wpm;
+    }
+    if (wpm > SpeakingPace.targetMaximumWpm) {
+      return wpm - SpeakingPace.targetMaximumWpm;
+    }
+    return 0;
+  }
+
+  static const rankingTiePolicy =
+      'Scores display two decimals; equal displayed scores can differ internally. Exact overall ties use lower filler frequency, pace closer to target, then higher acceptable posture. Timestamp and session ID only determine administrative order when performance criteria are tied.';
 
   /// Existing Hive records already contain title and speech type. A normalized
   /// key therefore supports legacy data without a destructive schema change.

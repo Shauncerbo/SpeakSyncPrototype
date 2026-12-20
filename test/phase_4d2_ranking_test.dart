@@ -46,12 +46,22 @@ void main() {
   test('signed zero is an exact tie resolved by recency', () {
     expect(
       TopicAttemptTracking.compareRanking(
-        aScore: -0.0,
-        aDate: DateTime(2026, 1, 2),
-        aId: 'new',
-        bScore: 0.0,
-        bDate: DateTime(2026, 1, 1),
-        bId: 'old',
+        TopicRankingEvidence(
+          overallScore: -0.0,
+          fillersPerMinute: 3,
+          wordsPerMinute: 140,
+          posturePercentage: 0,
+          date: DateTime(2026, 1, 2),
+          sessionId: 'new',
+        ),
+        TopicRankingEvidence(
+          overallScore: 0.0,
+          fillersPerMinute: 3,
+          wordsPerMinute: 140,
+          posturePercentage: 0,
+          date: DateTime(2026, 1, 1),
+          sessionId: 'old',
+        ),
       ),
       lessThan(0),
     );
@@ -108,17 +118,28 @@ void main() {
       ),
       ['92.50', '92.50', '92.50'],
     );
+    expect(precise.bestAttemptTieNote, contains('match after rounding'));
     final sameTime = group([measured('z', 90, 1), measured('a', 90, 1)]);
     expect(sameTime.rankedAttempts.map((s) => s.id), ['a', 'z']);
     expect(sameTime.bestAttempt?.id, 'a');
     expect(
       TopicAttemptTracking.compareRanking(
-        aScore: 0,
-        aDate: DateTime(2026),
-        aId: 'zero',
-        bScore: 1,
-        bDate: DateTime(2026),
-        bId: 'one',
+        TopicRankingEvidence(
+          overallScore: 0,
+          fillersPerMinute: 3,
+          wordsPerMinute: 140,
+          posturePercentage: 0,
+          date: DateTime(2026),
+          sessionId: 'zero',
+        ),
+        TopicRankingEvidence(
+          overallScore: 1,
+          fillersPerMinute: 3,
+          wordsPerMinute: 140,
+          posturePercentage: 0,
+          date: DateTime(2026),
+          sessionId: 'one',
+        ),
       ),
       greaterThan(0),
     );

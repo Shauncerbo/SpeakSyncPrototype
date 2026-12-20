@@ -82,8 +82,9 @@ void main() {
               .join(', '),
         );
         expect(find.text('3 min'), findsOneWidget);
-        expect(find.text('Ranking unavailable'), findsOneWidget);
-        expect(find.textContaining('No eligible scores yet.'), findsOneWidget);
+        expect(find.text('Performance Baseline'), findsOneWidget);
+        expect(find.text('Performance Changes'), findsNothing);
+        expect(find.text('Score unavailable'), findsWidgets);
         final selector = find.byKey(const Key('progress_topic_selector'));
         await tester.ensureVisible(selector);
         await tester.pumpAndSettle();
@@ -93,7 +94,8 @@ void main() {
         await tester.pumpAndSettle();
         expect(find.text('Best Attempt: Attempt 2'), findsOneWidget);
         expect(find.textContaining('95.00 / 100 provisional'), findsOneWidget);
-        expect(find.text('+10.00 pts · Higher score'), findsOneWidget);
+        expect(find.text('+10.00 pts · Improved'), findsOneWidget);
+        expect(find.text('Performance Insights'), findsOneWidget);
         expect(find.byKey(const ValueKey('trend_overall_1')), findsOneWidget);
         expect(find.byKey(const ValueKey('trend_overall_2')), findsOneWidget);
         expect(find.text('Session history'), findsNothing);

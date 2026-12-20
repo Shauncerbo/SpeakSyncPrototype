@@ -266,6 +266,17 @@ class _TopicTile extends StatelessWidget {
                           fontWeight: FontWeight.w700,
                         ),
                       ),
+                      if (group.bestAttemptTieNote != null) ...[
+                        const SizedBox(height: 4),
+                        Text(
+                          group.bestAttemptTieNote!,
+                          style: const TextStyle(
+                            color: mutedText,
+                            fontSize: 12,
+                            height: 1.35,
+                          ),
+                        ),
+                      ],
                     ],
                   ],
                 ),

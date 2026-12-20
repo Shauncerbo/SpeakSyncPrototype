@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import '../core/app_theme.dart';
 import '../models/practice_session.dart';
 import '../services/topic_attempt_tracking.dart';
+import '../services/rehearsal_activity.dart';
 import '../state/app_state.dart';
 import '../widgets/common_widgets.dart';
 import '../widgets/speaking_pace_card.dart';
@@ -11,6 +12,7 @@ import '../widgets/performance_scoring_panel.dart';
 import '../widgets/coaching_tips_panel.dart';
 import '../widgets/rehearsal_report_widgets.dart';
 import '../widgets/topic_progress_analytics.dart';
+import '../widgets/rehearsal_activity_panel.dart';
 import 'practice_flow.dart';
 
 class ProgressScreen extends StatefulWidget {
@@ -27,14 +29,11 @@ class _ProgressScreenState extends State<ProgressScreen> {
   @override
   Widget build(BuildContext context) {
     final state = AppStateScope.of(context);
-    final sessions = state.sessions
-        .where(
-          (session) =>
-              !session.isDemoSession &&
-              !session.isPrototypeData &&
-              !session.isIncompleteRehearsal,
-        )
-        .toList();
+    final activity = RehearsalActivity(
+      state.sessions,
+      userId: state.activeUserId,
+      now: DateTime.now(),
+    );
     final groups = TopicAttemptTracking.groupSessions(
       state.topicHistory,
       userId: state.activeUserId,
@@ -48,33 +47,7 @@ class _ProgressScreenState extends State<ProgressScreen> {
             (group) => group.key == selection,
             orElse: () => groups.first,
           );
-    final totalTime = sessions.fold(
-      Duration.zero,
-      (total, session) => total + session.duration,
-    );
-    final now = DateTime.now();
-    final weekStart = now.subtract(const Duration(days: 7));
-    final weeklyCount = sessions
-        .where(
-          (session) =>
-              !session.dateTime.isBefore(weekStart) &&
-              !session.dateTime.isAfter(now),
-        )
-        .length;
     final latest = group?.latestAttempt;
-    final hasComparableEndpoints =
-        group != null &&
-        group.attempts.length >= 2 &&
-        [group.firstAttempt, group.latestAttempt].every(
-          (session) =>
-              session.isStoredRehearsal &&
-              !session.isDemoSession &&
-              !session.isPrototypeData &&
-              !session.isIncompleteRehearsal,
-        );
-    final comparisons = hasComparableEndpoints
-        ? group.improvementComparisons
-        : const <TopicMetricComparison>[];
 
     return SafeArea(
       child: CustomScrollView(
@@ -99,30 +72,7 @@ class _ProgressScreenState extends State<ProgressScreen> {
                   const SizedBox(height: 24),
                   const SectionHeader('Practice activity'),
                   const SizedBox(height: 12),
-                  ResponsiveCardGrid(
-                    columns: 3,
-                    children: [
-                      MetricCard(
-                        icon: Icons.event_repeat_rounded,
-                        label: 'Last 7 days',
-                        value:
-                            '$weeklyCount ${weeklyCount == 1 ? 'rehearsal' : 'rehearsals'}',
-                      ),
-                      MetricCard(
-                        icon: Icons.schedule_rounded,
-                        label: 'Total practice time',
-                        value: totalTime.inMinutes == 0
-                            ? '${totalTime.inSeconds} sec'
-                            : '${totalTime.inMinutes} min',
-                        color: accentTeal,
-                      ),
-                      MetricCard(
-                        icon: Icons.history_rounded,
-                        label: 'Completed rehearsals',
-                        value: '${sessions.length}',
-                      ),
-                    ],
-                  ),
+                  RehearsalActivityPanel(activity: activity),
                   const SizedBox(height: 24),
                   const SectionHeader('Topic progress'),
                   const SizedBox(height: 6),
@@ -178,7 +128,7 @@ class _ProgressScreenState extends State<ProgressScreen> {
                     ),
                     const SizedBox(height: 10),
                     Text(
-                      '${group.attempts.length} ${group.attempts.length == 1 ? 'attempt' : 'attempts'} · ${group.rankedAttempts.length} eligible overall scores',
+                      '${group.attempts.length} ${group.attempts.length == 1 ? 'attempt' : 'attempts'} · ${group.completedAttempts.length} completed · ${group.rankedAttempts.length} eligible overall scores',
                       style: const TextStyle(color: mutedText, fontSize: 12),
                     ),
                     const SizedBox(height: 16),
@@ -186,53 +136,18 @@ class _ProgressScreenState extends State<ProgressScreen> {
                       key: ValueKey((group.ownerUserId, group.key)),
                       group: group,
                     ),
-                    const SizedBox(height: 18),
-                    Card(
-                      child: Padding(
-                        padding: const EdgeInsets.symmetric(horizontal: 12),
-                        child: ExpansionTile(
-                          title: const Text(
-                            'Delivery measurements',
-                            style: TextStyle(
-                              color: navy,
-                              fontWeight: FontWeight.w700,
-                            ),
-                          ),
-                          subtitle: const Text(
-                            'First-to-latest WPM, fillers and visual measurements',
-                            style: TextStyle(color: mutedText, fontSize: 12),
-                          ),
-                          children: [
-                            if (comparisons.isEmpty)
-                              const Padding(
-                                padding: EdgeInsets.only(bottom: 14),
-                                child: Text(
-                                  'Comparable final measurements are unavailable for these attempts.',
-                                  style: TextStyle(color: mutedText),
-                                ),
-                              )
-                            else
-                              for (final comparison in comparisons)
-                                Padding(
-                                  padding: const EdgeInsets.only(bottom: 8),
-                                  child: _TopicImprovementCard(
-                                    comparison: comparison,
-                                  ),
-                                ),
-                          ],
-                        ),
+                    if (group.completedAttempts.length >= 2) ...[
+                      const SizedBox(height: 18),
+                      _WeakestAreaCard(
+                        session:
+                            latest != null &&
+                                !latest.isDemoSession &&
+                                !latest.isPrototypeData &&
+                                !latest.isIncompleteRehearsal
+                            ? latest
+                            : null,
                       ),
-                    ),
-                    const SizedBox(height: 18),
-                    _WeakestAreaCard(
-                      session:
-                          latest != null &&
-                              !latest.isDemoSession &&
-                              !latest.isPrototypeData &&
-                              !latest.isIncompleteRehearsal
-                          ? latest
-                          : null,
-                    ),
+                    ],
                   ],
                   const SizedBox(height: 18),
                   const Text(
@@ -534,7 +449,8 @@ class TopicAttemptsScreen extends StatelessWidget {
     final bestAttemptNumber = bestAttempt == null
         ? null
         : group.attemptNumberFor(bestAttempt.id);
-    final comparisons = group.improvementComparisons;
+    final comparisons = group.savedDeliveryComparisons;
+    final singleBaseline = group.completedAttempts.length == 1;
     return Scaffold(
       appBar: AppBar(title: const Text('Topic Attempts')),
       body: SafeArea(
@@ -573,12 +489,12 @@ class TopicAttemptsScreen extends StatelessWidget {
                       ),
                       const SizedBox(height: 8),
                       Text(
-                        '${group.attempts.length} recorded ${group.attempts.length == 1 ? 'attempt' : 'attempts'} · ${group.rankedAttempts.length} eligible for ranking',
+                        '${group.attempts.length} recorded ${group.attempts.length == 1 ? 'attempt' : 'attempts'} · ${group.completedAttempts.length} completed · ${group.rankedAttempts.length} eligible for ranking',
                         style: const TextStyle(color: Color(0xFFD3DFEB)),
                       ),
                       const SizedBox(height: 4),
                       Text(
-                        'Latest: ${formatDate(group.latestAttempt.dateTime)}',
+                        'Latest: Attempt ${group.attemptNumberFor(group.latestAttempt.id)} · ${formatDate(group.latestAttempt.dateTime)}',
                         style: const TextStyle(
                           color: Color(0xFFD3DFEB),
                           fontSize: 13,
@@ -616,7 +532,7 @@ class TopicAttemptsScreen extends StatelessWidget {
                       ? 'One eligible attempt'
                       : 'Ranking unavailable',
                   message: group.rankingAvailable
-                      ? 'Highest provisional Overall Score: ${bestAttempt!.rankableOverallScore!.toStringAsFixed(2)}. Limited visual coverage may affect comparisons.'
+                      ? 'Provisional Overall Score: ${bestAttempt!.rankableOverallScore!.toStringAsFixed(2)}. ${group.bestAttemptTieNote ?? 'Limited visual coverage may affect comparisons.'}'
                       : group.rankedAttempts.length == 1
                       ? 'Complete another eligible attempt to compare scores.'
                       : 'Ranking unavailable until valid scores are available.',
@@ -629,6 +545,15 @@ class TopicAttemptsScreen extends StatelessWidget {
                   const Text(
                     'Individual comparison only. Results and visual coverage are not academically validated.',
                     style: TextStyle(color: Color(0xFF617085), fontSize: 12),
+                  ),
+                  const SizedBox(height: 6),
+                  const Text(
+                    TopicAttemptTracking.rankingTiePolicy,
+                    style: TextStyle(
+                      color: mutedText,
+                      fontSize: 12,
+                      height: 1.4,
+                    ),
                   ),
                   const SizedBox(height: 10),
                   ...group.rankedAttempts.indexed.map(
@@ -650,28 +575,29 @@ class TopicAttemptsScreen extends StatelessWidget {
                   ),
                 ],
                 const SizedBox(height: 26),
-                const SectionHeader('Improvement'),
-                const SizedBox(height: 10),
-                if (group.attempts.length < 2)
-                  const InfoBanner(
-                    icon: Icons.insights_outlined,
-                    title: 'Complete another attempt',
-                    message:
-                        'Comparable improvement appears after this topic is rehearsed again.',
-                  )
-                else if (comparisons.isEmpty)
-                  const InfoBanner(
-                    icon: Icons.insights_outlined,
-                    title: 'Comparable measurements unavailable',
-                    message:
-                        'The first and latest attempts do not share enough measured data. Disabled monitors and unavailable analysis are not treated as zero.',
-                  )
-                else
-                  ...comparisons.map(
-                    (comparison) => Padding(
-                      padding: const EdgeInsets.only(bottom: 10),
-                      child: _TopicImprovementCard(comparison: comparison),
-                    ),
+                if (singleBaseline) ...[
+                  const SectionHeader('Performance Baseline'),
+                  const SizedBox(height: 8),
+                  Text(
+                    'Attempt ${group.attemptNumberFor(group.completedAttempts.single.id)} is your current baseline. Complete another rehearsal of this topic to compare your available performance measurements.',
+                    style: const TextStyle(color: mutedText, height: 1.4),
+                  ),
+                ] else if (group.completedAttempts.length >= 2) ...[
+                  const SectionHeader('Performance Changes'),
+                  const SizedBox(height: 10),
+                  TopicDeliveryChanges(
+                    key: PageStorageKey((
+                      'topic_delivery',
+                      group.ownerUserId,
+                      group.key,
+                    )),
+                    comparisons: comparisons,
+                    initiallyExpanded: true,
+                  ),
+                ] else
+                  const Text(
+                    'Complete and save a rehearsal to establish a performance baseline.',
+                    style: TextStyle(color: mutedText),
                   ),
                 const SizedBox(height: 18),
                 const SectionHeader('Attempt history'),
@@ -702,64 +628,6 @@ class TopicAttemptsScreen extends StatelessWidget {
               ],
             ),
           ),
-        ),
-      ),
-    );
-  }
-}
-
-class _TopicImprovementCard extends StatelessWidget {
-  const _TopicImprovementCard({required this.comparison});
-
-  final TopicMetricComparison comparison;
-
-  @override
-  Widget build(BuildContext context) {
-    final (icon, color) = switch (comparison.trend) {
-      TopicMetricTrend.improved => (Icons.trending_up_rounded, accentTeal),
-      TopicMetricTrend.declined => (Icons.trending_down_rounded, warningOrange),
-      TopicMetricTrend.unchanged => (Icons.trending_flat_rounded, primaryBlue),
-    };
-    return Card(
-      margin: EdgeInsets.zero,
-      child: Padding(
-        padding: const EdgeInsets.all(14),
-        child: Row(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Icon(icon, color: color),
-            const SizedBox(width: 11),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    comparison.label,
-                    style: const TextStyle(
-                      color: navy,
-                      fontWeight: FontWeight.w800,
-                    ),
-                  ),
-                  const SizedBox(height: 4),
-                  Text(
-                    '${comparison.firstValue} → ${comparison.latestValue}',
-                    style: const TextStyle(
-                      color: Color(0xFF334155),
-                      fontWeight: FontWeight.w700,
-                    ),
-                  ),
-                  const SizedBox(height: 3),
-                  Text(
-                    comparison.summary,
-                    style: const TextStyle(
-                      color: Color(0xFF617085),
-                      fontSize: 12,
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          ],
         ),
       ),
     );
@@ -874,7 +742,7 @@ class _TopicAttemptCard extends StatelessWidget {
                         ? 'Off'
                         : pace == null
                         ? 'Unavailable'
-                        : '${pace.round()} WPM',
+                        : '${pace.toStringAsFixed(1)} WPM',
                     score: scoreText(scoring.pace.score),
                   ),
                   _AttemptMetric(
@@ -883,7 +751,7 @@ class _TopicAttemptCard extends StatelessWidget {
                         ? 'Off'
                         : !fillersAvailable
                         ? 'Unavailable'
-                        : '${fillerAnalysis.total} (${fillerAnalysis.perMinute!.toStringAsFixed(1)}/min)',
+                        : '${fillerAnalysis.total} (${fillerAnalysis.perMinute!.toStringAsFixed(2)}/min)',
                     score: scoreText(scoring.fillers.score),
                   ),
                   _AttemptMetric(

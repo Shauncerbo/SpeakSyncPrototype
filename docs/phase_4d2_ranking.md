@@ -1,4 +1,4 @@
-# Phase 4D.2: provisional rehearsal ranking
+# Provisional rehearsal ranking (Phase 4D.2, updated in Phase 6B)
 
 Rankings are individual comparisons of saved, completed rehearsal reports,
 not a student, school, or classroom leaderboard. Grouping requires the active
@@ -19,8 +19,30 @@ monitoring, and visual-evidence validation. Supported policies are
 zero is not treated as unavailable. Ranking is provisional and is not an
 academically validated measure of public-speaking ability.
 
-Sort eligible scores by unrounded Overall Score descending, then timestamp
-descending, then session ID ascending. Display scores to two decimals. A Best
+Phase 6B replaces the earlier recency-first tie-break with the researcher-
+specified Section 2.3.2.6 sequence. Sort eligible attempts by these criteria,
+in order, using full-precision values (no display rounding or tie epsilon):
+
+1. Higher unrounded Overall Performance Score.
+2. Lower unrounded filler frequency (occurrences per minute from the final
+   transcript and actual duration).
+3. Smaller distance from the 140–170 WPM target range: `140 − WPM` below
+   140, zero within the inclusive range, and `WPM − 170` above 170.
+4. Higher unrounded acceptable-posture percentage from precise valid pose
+   durations, not the historical rounded integer percentage.
+5. Newer rehearsal timestamp, only if all performance criteria tie.
+6. Ascending session ID as the final deterministic fallback.
+
+The existing complete-case eligibility policy already verifies the required
+final WPM, filler frequency and precise posture evidence; no new score,
+measurement rule, or Hive field is required. Missing evidence cannot be
+substituted with zero. Timestamp and session ID are administrative ordering
+criteria, not evidence of superior speech performance. Two displayed scores
+can appear equal after rounding even when their full-precision values differ.
+Best Attempt summaries explain exact or displayed top-score ties consistently
+in Rehearsals, Topic Attempts and Progress.
+
+Display scores to two decimals. A Best
 Attempt is shown only with at least two eligible attempts. One eligible result
 remains visible but prompts for another. Ranking and Best Attempt are derived
 from current saved records rather than stored; no Hive schema changes were made.
@@ -37,6 +59,8 @@ can make a comparison unrepresentative. The policy does not impose a new coverag
 percentage threshold. Camera-facing orientation is not eye contact.
 
 Language, duration, reference script, and document name are not grouping keys.
-Different conditions between attempts can affect comparability. The feature
-does not calculate overall-score trends or averages and is subject to further
-device testing and expert validation.
+Different conditions between attempts can affect comparability. Phases 5E and
+6A added eligible score trends, first-to-latest comparisons and weighted
+contribution insights; these use the same ranking eligibility without
+introducing an overall-score average. All remain subject to further device
+testing and expert validation.
