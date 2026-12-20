@@ -334,12 +334,16 @@ class _RankingCard extends StatelessWidget {
             fontWeight: FontWeight.w900,
           ),
         ),
-        const Text(
-          'PERFORMANCE SCORE',
-          style: TextStyle(
-            color: mutedText,
-            fontSize: 10,
-            fontWeight: FontWeight.w700,
+        SizedBox(
+          width: compact ? null : 118,
+          child: Text(
+            'Overall Performance Score',
+            textAlign: compact ? TextAlign.start : TextAlign.end,
+            style: const TextStyle(
+              color: mutedText,
+              fontSize: 10,
+              fontWeight: FontWeight.w700,
+            ),
           ),
         ),
       ],
@@ -522,6 +526,13 @@ class TopicAttemptsScreen extends StatelessWidget {
                   ),
                 ),
                 const SizedBox(height: 20),
+                const SectionHeader('Attempt Ranking'),
+                const SizedBox(height: 6),
+                const Text(
+                  'Ranking requires at least two eligible attempts with valid Overall Performance Scores.',
+                  style: TextStyle(color: mutedText, fontSize: 13, height: 1.4),
+                ),
+                const SizedBox(height: 10),
                 InfoBanner(
                   icon: group.rankingAvailable
                       ? Icons.emoji_events_outlined
@@ -539,9 +550,7 @@ class TopicAttemptsScreen extends StatelessWidget {
                   color: group.rankingAvailable ? warningOrange : primaryBlue,
                 ),
                 if (group.rankingAvailable) ...[
-                  const SizedBox(height: 24),
-                  const SectionHeader('Attempt ranking'),
-                  const SizedBox(height: 6),
+                  const SizedBox(height: 12),
                   const Text(
                     'Individual comparison only. Measurement accuracy and visual coverage still require device validation.',
                     style: TextStyle(color: Color(0xFF617085), fontSize: 12),
@@ -600,7 +609,7 @@ class TopicAttemptsScreen extends StatelessWidget {
                     style: TextStyle(color: mutedText),
                   ),
                 const SizedBox(height: 18),
-                const SectionHeader('Attempt history'),
+                const SectionHeader('Attempt History'),
                 const SizedBox(height: 6),
                 const Text(
                   'Attempt numbers follow chronological order, not ranking.',

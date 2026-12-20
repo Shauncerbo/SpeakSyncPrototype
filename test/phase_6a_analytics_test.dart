@@ -504,7 +504,7 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.text('Performance Baseline'), findsOneWidget);
       expect(find.text('Performance Changes'), findsNothing);
-      expect(find.text('Attempt history'), findsOneWidget);
+      expect(find.text('Attempt History'), findsOneWidget);
       expect(find.byKey(const Key('topic_attempt_1')), findsOneWidget);
       expect(find.text('61.50'), findsOneWidget);
       expect(find.textContaining('Rank #'), findsNothing);

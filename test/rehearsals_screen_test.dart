@@ -94,6 +94,15 @@ void main() {
       await tester.tap(topic);
       await tester.pumpAndSettle();
       expect(find.byType(TopicAttemptsScreen), findsOneWidget);
+      expect(find.text('Attempt Ranking'), findsOneWidget);
+      expect(
+        find.text(
+          'Ranking requires at least two eligible attempts with valid Overall Performance Scores.',
+        ),
+        findsOneWidget,
+      );
+      expect(find.text('Best Attempt'), findsNothing);
+      expect(find.byKey(const Key('ranked_attempt_first')), findsNothing);
       expect(find.text('Attempt 1'), findsOneWidget);
       expect(find.text('Attempt 2'), findsOneWidget);
       expect(

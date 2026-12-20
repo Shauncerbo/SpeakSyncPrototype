@@ -448,6 +448,61 @@ void main() {
       expect(find.byType(TopicAttemptsScreen), findsOneWidget);
       expect(find.text('Best Attempt: Attempt 3'), findsOneWidget);
       expect(find.text('95.00'), findsWidgets);
+      expect(find.text('Attempt Ranking'), findsOneWidget);
+      final rank1 = find.byKey(const Key('ranked_attempt_a3'));
+      final rank2 = find.byKey(const Key('ranked_attempt_a2'));
+      final rank3 = find.byKey(const Key('ranked_attempt_a1'));
+      expect(
+        find.descendant(of: rank1, matching: find.text('#1')),
+        findsOneWidget,
+      );
+      expect(
+        find.descendant(of: rank1, matching: find.text('Attempt 3')),
+        findsOneWidget,
+      );
+      expect(
+        find.descendant(of: rank1, matching: find.text('BEST ATTEMPT')),
+        findsOneWidget,
+      );
+      expect(
+        find.descendant(
+          of: rank1,
+          matching: find.text('Overall Performance Score'),
+        ),
+        findsOneWidget,
+      );
+      expect(
+        find.descendant(of: rank2, matching: find.text('BEST ATTEMPT')),
+        findsNothing,
+      );
+      expect(
+        tester.getTopLeft(rank1).dy,
+        lessThan(tester.getTopLeft(rank2).dy),
+      );
+      expect(
+        tester.getTopLeft(rank2).dy,
+        lessThan(tester.getTopLeft(rank3).dy),
+      );
+      expect(
+        tester.getTopLeft(rank3).dy,
+        lessThan(tester.getTopLeft(find.text('Performance Changes')).dy),
+      );
+      expect(
+        tester.getTopLeft(find.text('Performance Changes')).dy,
+        lessThan(tester.getTopLeft(find.text('Attempt History')).dy),
+      );
+      expect(
+        tester.getTopLeft(find.byKey(const Key('topic_attempt_1'))).dy,
+        lessThan(
+          tester.getTopLeft(find.byKey(const Key('topic_attempt_2'))).dy,
+        ),
+      );
+      expect(
+        tester.getTopLeft(find.byKey(const Key('topic_attempt_2'))).dy,
+        lessThan(
+          tester.getTopLeft(find.byKey(const Key('topic_attempt_3'))).dy,
+        ),
+      );
       await tester.ensureVisible(find.byKey(const Key('ranked_attempt_a3')));
       await tester.tap(find.byKey(const Key('ranked_attempt_a3')));
       await tester.pumpAndSettle();
@@ -493,6 +548,12 @@ void main() {
       });
       await tester.pump();
       expect(find.text('One eligible attempt'), findsOneWidget);
+      expect(find.text('Attempt Ranking'), findsOneWidget);
+      expect(find.byKey(const Key('ranked_attempt_a1')), findsNothing);
+      expect(
+        find.textContaining('Ranking requires at least two eligible attempts'),
+        findsOneWidget,
+      );
       expect(find.textContaining('Best Attempt:'), findsNothing);
       expect(find.text('85.00'), findsWidgets);
       await tester.runAsync(
