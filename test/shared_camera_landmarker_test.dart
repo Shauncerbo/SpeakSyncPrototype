@@ -9,6 +9,7 @@ void main() {
   late List<MethodCall> calls;
   Object? facePayload;
   var poseAvailable = true;
+  var malformedPose = false;
 
   CameraImage image() {
     // The deprecated map factory avoids another dependency just for a fixture.
@@ -33,6 +34,7 @@ void main() {
   setUp(() {
     calls = [];
     poseAvailable = true;
+    malformedPose = false;
     facePayload = {
       'matrix': [
         1.0,
@@ -67,7 +69,7 @@ void main() {
           return {
             'available': poseAvailable,
             'face': facePayload,
-            'leftShoulder': point,
+            'leftShoulder': malformedPose ? 'invalid' : point,
             'rightShoulder': point,
             'leftHip': point,
             'rightHip': point,
@@ -129,6 +131,15 @@ void main() {
     expect(calls.single.arguments['analyzeFace'], isFalse);
     expect(result.face, isNull);
     expect(result.landmarks, isNotNull);
+  });
+
+  test('malformed pose cannot discard independently valid face', () async {
+    malformedPose = true;
+    final landmarker = MethodChannelPostureLandmarker(channel: channel);
+    await landmarker.configureMonitoring(pose: true, face: true);
+    final result = await analyze(landmarker);
+    expect(result.landmarks, isNull);
+    expect(result.face, isNotNull);
   });
 
   test(

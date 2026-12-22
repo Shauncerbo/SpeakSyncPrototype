@@ -262,4 +262,95 @@ void main() {
     expect(result.text, 'Kuan, kuan!');
     expect(result.words, hasLength(2));
   });
+
+  test(
+    'segment rejection and word-level silence both refine final text',
+    () async {
+      await WavAudio.writeChunk(path, signal([false, true, false, true]));
+      response = {
+        'text': 'Ghost kuan watching kuan',
+        'segments': [
+          segment(0, 1, 'Ghost'),
+          segment(1, 4, 'kuan watching kuan'),
+        ],
+        'words': [
+          {'word': 'Ghost', 'start': .1, 'end': .8},
+          {'word': 'kuan', 'start': 1.1, 'end': 1.8},
+          {'word': 'watching', 'start': 2.1, 'end': 2.8},
+          {'word': 'kuan', 'start': 3.1, 'end': 3.8},
+        ],
+      };
+      final result = await service.transcribeWithWordTimestamps(path);
+      expect(result.text, 'kuan kuan');
+      expect(result.words, hasLength(2));
+      expect(
+        FillerAnalysis.fromTranscript(
+          result.text,
+          const Duration(seconds: 4),
+        ).counts,
+        {'kuan': 2},
+      );
+    },
+  );
+
+  test(
+    'annotation labels never become spoken counts or timed tokens',
+    () async {
+      await WavAudio.writeChunk(path, signal([true, true, true]));
+      response = {
+        'text': '[background noise] kuan kuan [Music] ano',
+        'words': [
+          {'word': '[background', 'start': .1, 'end': .2},
+          {'word': 'noise]', 'start': .2, 'end': .3},
+          {'word': 'kuan', 'start': .4, 'end': .6},
+          {'word': 'kuan', 'start': .7, 'end': .9},
+          {'word': '[Music]', 'start': 1.1, 'end': 1.2},
+          {'word': 'ano', 'start': 2.1, 'end': 2.3},
+        ],
+      };
+      final result = await service.transcribeWithWordTimestamps(path);
+      expect(result.text, 'kuan kuan ano');
+      expect(result.words.map((word) => word.word), ['kuan', 'kuan', 'ano']);
+      expect(
+        SpeakingPace.fromTranscript(
+          result.text,
+          const Duration(seconds: 3),
+        ).totalWords,
+        3,
+      );
+      expect(
+        FillerAnalysis.fromTranscript(
+          result.text,
+          const Duration(seconds: 3),
+        ).counts,
+        {'kuan': 2, 'ano': 1},
+      );
+    },
+  );
+
+  test(
+    'annotation-only result is unavailable, not zero filler score',
+    () async {
+      await WavAudio.writeChunk(path, signal([true]));
+      response = {'text': '[BLANK_AUDIO] (laughter) [inaudible].'};
+      await expectLater(
+        service.transcribe(path),
+        throwsA(
+          isA<TranscriptionException>().having(
+            (e) => e.type,
+            'type',
+            TranscriptionFailureType.emptyTranscript,
+          ),
+        ),
+      );
+    },
+  );
+
+  test('genuine words and unknown annotations remain intact', () async {
+    await WavAudio.writeChunk(path, signal([true]));
+    response = {
+      'text': "I like music, ku'an kuan, [Public Speaking] mura'g bitaw!",
+    };
+    expect(await service.transcribe(path), response['text']);
+  });
 }

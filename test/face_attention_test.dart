@@ -225,6 +225,18 @@ void main() {
     expect(tracker.summary.percentage, isNull);
   });
 
+  test('out-of-order face sample cannot reset or inflate valid coverage', () {
+    final tracker = FaceAttentionTracker();
+    for (var i = 0; i < 9; i++) {
+      tracker.addFrame(face(), Duration(milliseconds: i * 500));
+    }
+    tracker.addFrame(face(yaw: 60), const Duration(milliseconds: 3500));
+    tracker.addFrame(null, const Duration(milliseconds: 3600));
+    tracker.addFrame(face(), const Duration(milliseconds: 4500));
+    expect(tracker.summary.validDuration, const Duration(milliseconds: 3500));
+    expect(tracker.summary.percentage, 100);
+  });
+
   test('Session restart clears all previous face state and durations', () {
     final tracker = FaceAttentionTracker();
     for (var i = 0; i < 9; i++) {

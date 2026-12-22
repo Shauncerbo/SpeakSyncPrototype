@@ -10,7 +10,6 @@ import com.google.mediapipe.framework.image.BitmapImageBuilder
 import com.google.mediapipe.tasks.core.BaseOptions
 import com.google.mediapipe.tasks.vision.core.RunningMode
 import com.google.mediapipe.tasks.vision.poselandmarker.PoseLandmarker
-import com.google.mediapipe.tasks.vision.poselandmarker.PoseLandmarkerResult
 import com.google.mediapipe.tasks.vision.facelandmarker.FaceLandmarker
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
@@ -18,7 +17,6 @@ import io.flutter.plugin.common.MethodCall
 import io.flutter.plugin.common.MethodChannel
 import java.util.concurrent.ExecutorService
 import java.util.concurrent.Executors
-import java.util.concurrent.RejectedExecutionException
 import java.util.concurrent.atomic.AtomicBoolean
 
 class MainActivity : FlutterActivity() {
@@ -28,19 +26,6 @@ class MainActivity : FlutterActivity() {
     private val frameInFlight = AtomicBoolean(false)
     private var poseLandmarker: PoseLandmarker? = null
     private var faceLandmarker: FaceLandmarker? = null
-    @Volatile private var pendingFace: Map<String, Any>? = null
-    @Volatile private var pendingTimestamp: Long = -1
-    @Volatile private var pendingImage: com.google.mediapipe.framework.image.MPImage? = null
-    @Volatile
-    private var pendingResult: MethodChannel.Result? = null
-    @Volatile
-    private var pendingFrameStartedNanos: Long = 0
-    @Volatile
-    private var pendingInferenceStartedNanos: Long = 0
-    @Volatile
-    private var pendingInferenceWidth: Int = 0
-    @Volatile
-    private var pendingInferenceHeight: Int = 0
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
@@ -110,13 +95,15 @@ class MainActivity : FlutterActivity() {
                         .build()
                     val options = PoseLandmarker.PoseLandmarkerOptions.builder()
                         .setBaseOptions(baseOptions)
-                        .setRunningMode(RunningMode.LIVE_STREAM)
+                        // Flutter already admits one frame at a time. Run both
+                        // models on the serialized worker in video mode so a
+                        // late asynchronous pose callback cannot complete a
+                        // different frame or discard its face measurement.
+                        .setRunningMode(RunningMode.VIDEO)
                         .setNumPoses(1)
                         .setMinPoseDetectionConfidence(0.5f)
                         .setMinPosePresenceConfidence(0.5f)
                         .setMinTrackingConfidence(0.5f)
-                        .setResultListener(::onPoseResult)
-                        .setErrorListener(::onPoseError)
                         .build()
                     poseLandmarker = PoseLandmarker.createFromOptions(this, options)
                 }
@@ -131,136 +118,86 @@ class MainActivity : FlutterActivity() {
     }
 
     private fun analyzeFrame(call: MethodCall, result: MethodChannel.Result) {
-        val landmarker = poseLandmarker
-        if (landmarker == null && faceLandmarker == null) {
-            result.error("POSTURE_NOT_READY", "Pose Landmarker is not initialized.", null)
-            return
-        }
         if (!frameInFlight.compareAndSet(false, true)) {
-            result.success(mapOf("available" to false))
+            result.success(mapOf("available" to false, "busy" to true))
             return
         }
-        pendingResult = result
-        pendingFace = null
-        val timestamp = call.argument<Number>("timestampMilliseconds")!!.toLong()
-        pendingTimestamp = timestamp
-        mainHandler.postDelayed({
-            try {
-                if (!inferenceExecutor.isShutdown) inferenceExecutor.execute {
-                    completeFrame(mapOf("available" to false), timestamp)
-                }
-            } catch (_: RejectedExecutionException) {
-                // Activity shutdown raced the scheduled timeout.
-            }
-        }, 2000)
-        pendingFrameStartedNanos = SystemClock.elapsedRealtimeNanos()
+        val started = SystemClock.elapsedRealtimeNanos()
         inferenceExecutor.execute {
             try {
+                val timestamp = call.argument<Number>("timestampMilliseconds")!!.toLong()
                 val bitmap = cameraFrameToBitmap(call.arguments as Map<*, *>)
-                pendingInferenceWidth = bitmap.width
-                pendingInferenceHeight = bitmap.height
-                pendingInferenceStartedNanos = SystemClock.elapsedRealtimeNanos()
+                val inferenceStarted = SystemClock.elapsedRealtimeNanos()
                 val input = BitmapImageBuilder(bitmap).build()
-                pendingImage = input
-                if (call.argument<Boolean>("analyzeFace") == true) {
-                    try {
-                        val faceResult = faceLandmarker?.detectForVideo(input, timestamp)
-                        val points = faceResult?.faceLandmarks()?.singleOrNull()
-                        val matrix = faceResult?.facialTransformationMatrixes()
-                            ?.orElse(null)?.singleOrNull()
-                        if (points != null && points.size >= 468 && matrix != null) {
-                            val indexes = listOf(1, 33, 263, 152, 10)
-                            pendingFace = mapOf(
-                                "matrix" to matrix.toList(),
-                                "landmarks" to indexes.map { index ->
-                                    val p = points[index]
-                                    listOf(p.x(), p.y(), p.z())
-                                },
-                            )
+                val response = mutableMapOf<String, Any>("available" to false)
+                try {
+                    if (call.argument<Boolean>("analyzeFace") == true) {
+                        val faceStarted = SystemClock.elapsedRealtimeNanos()
+                        try {
+                            if (faceLandmarker == null) response["faceError"] = true
+                            val faceResult = faceLandmarker?.detectForVideo(input, timestamp)
+                            val points = faceResult?.faceLandmarks()?.singleOrNull()
+                            val matrix = faceResult?.facialTransformationMatrixes()
+                                ?.orElse(null)?.singleOrNull()
+                            if (points != null && points.size >= 468 && matrix != null) {
+                                val indexes = listOf(1, 33, 263, 152, 10)
+                                response["face"] = mapOf(
+                                    "matrix" to matrix.toList(),
+                                    "landmarks" to indexes.map { index ->
+                                        val p = points[index]
+                                        listOf(p.x(), p.y(), p.z())
+                                    },
+                                )
+                            }
+                        } catch (_: Exception) {
+                            response["faceError"] = true
+                        } finally {
+                            response["faceInferenceTimeMilliseconds"] =
+                                (SystemClock.elapsedRealtimeNanos() - faceStarted) / 1_000_000
                         }
-                    } catch (_: Exception) {
-                        pendingFace = null
                     }
+                    if (call.argument<Boolean>("analyzePose") != false) {
+                        val poseStarted = SystemClock.elapsedRealtimeNanos()
+                        try {
+                            if (poseLandmarker == null) response["poseError"] = true
+                            val pose = poseLandmarker?.detectForVideo(input, timestamp)
+                                ?.landmarks()?.firstOrNull()
+                            if (pose != null && pose.size > 24) {
+                                fun landmark(index: Int): Map<String, Any> {
+                                    val point = pose[index]
+                                    return mapOf("x" to point.x(), "y" to point.y(),
+                                        "visibility" to point.visibility().orElse(0f))
+                                }
+                                response["available"] = true
+                                response["leftShoulder"] = landmark(11)
+                                response["rightShoulder"] = landmark(12)
+                                response["leftHip"] = landmark(23)
+                                response["rightHip"] = landmark(24)
+                            }
+                        } catch (_: Exception) {
+                            response["poseError"] = true
+                            response["available"] = false
+                        } finally {
+                            response["poseInferenceTimeMilliseconds"] =
+                                (SystemClock.elapsedRealtimeNanos() - poseStarted) / 1_000_000
+                        }
+                    }
+                    val completed = SystemClock.elapsedRealtimeNanos()
+                    response["processingTimeMilliseconds"] = (completed - started) / 1_000_000
+                    response["conversionTimeMilliseconds"] = (inferenceStarted - started) / 1_000_000
+                    response["inferenceTimeMilliseconds"] = (completed - inferenceStarted) / 1_000_000
+                    response["inferenceWidth"] = bitmap.width
+                    response["inferenceHeight"] = bitmap.height
+                } finally {
+                    input.close()
                 }
-                if (pendingTimestamp != timestamp || pendingResult == null) return@execute
-                if (call.argument<Boolean>("analyzePose") != false && landmarker != null) {
-                    landmarker.detectAsync(input, timestamp)
-                } else {
-                    completeFrame(mapOf("available" to false))
-                }
+                mainHandler.post { result.success(response) }
             } catch (error: Exception) {
-                completeFrameError("POSTURE_FRAME", error.message)
+                mainHandler.post { result.error("POSTURE_FRAME", "Camera frame analysis failed", null) }
+            } finally {
+                frameInFlight.set(false)
             }
         }
-    }
-
-    private fun onPoseResult(result: PoseLandmarkerResult, inputImage: com.google.mediapipe.framework.image.MPImage) {
-        if (result.timestampMs() != pendingTimestamp) return
-        val pose = result.landmarks().firstOrNull()
-        if (pose == null || pose.size <= 24) {
-            completeFrame(mapOf("available" to false), result.timestampMs())
-            return
-        }
-
-        fun landmark(index: Int): Map<String, Any> {
-            val point = pose[index]
-            return mapOf(
-                "x" to point.x(),
-                "y" to point.y(),
-                "visibility" to point.visibility().orElse(0f),
-            )
-        }
-
-        completeFrame(
-            mapOf(
-                "available" to true,
-                "leftShoulder" to landmark(11),
-                "rightShoulder" to landmark(12),
-                "leftHip" to landmark(23),
-                "rightHip" to landmark(24),
-            ), result.timestampMs(),
-        )
-    }
-
-    private fun onPoseError(error: RuntimeException) {
-        // A failed pose does not discard independently measured face results.
-        completeFrame(mapOf("available" to false))
-    }
-
-    @Synchronized private fun completeFrame(value: Map<String, Any>, expectedTimestamp: Long? = null) {
-        if (expectedTimestamp != null && expectedTimestamp != pendingTimestamp) return
-        val result = pendingResult ?: return
-        pendingResult = null
-        val completedNanos = SystemClock.elapsedRealtimeNanos()
-        val processingMilliseconds =
-            (completedNanos - pendingFrameStartedNanos) / 1_000_000
-        val conversionMilliseconds =
-            (pendingInferenceStartedNanos - pendingFrameStartedNanos) / 1_000_000
-        val inferenceMilliseconds =
-            (completedNanos - pendingInferenceStartedNanos) / 1_000_000
-        val response = value.toMutableMap().apply {
-            pendingFace?.let { put("face", it) }
-            put("processingTimeMilliseconds", processingMilliseconds)
-            put("conversionTimeMilliseconds", conversionMilliseconds)
-            put("inferenceTimeMilliseconds", inferenceMilliseconds)
-            put("inferenceWidth", pendingInferenceWidth)
-            put("inferenceHeight", pendingInferenceHeight)
-        }
-        pendingFace = null
-        pendingImage?.close()
-        pendingImage = null
-        frameInFlight.set(false)
-        if (result != null) mainHandler.post { result.success(response) }
-    }
-
-    @Synchronized private fun completeFrameError(code: String, message: String?) {
-        val result = pendingResult ?: return
-        pendingResult = null
-        pendingFace = null
-        pendingImage?.close()
-        pendingImage = null
-        frameInFlight.set(false)
-        if (result != null) mainHandler.post { result.error(code, message, null) }
     }
 
     private fun closeLandmarker(result: MethodChannel.Result) {
@@ -269,16 +206,7 @@ class MainActivity : FlutterActivity() {
             poseLandmarker = null
             faceLandmarker?.close()
             faceLandmarker = null
-            val abandonedFrame = pendingResult
-            pendingResult = null
-            pendingImage?.close()
-            pendingImage = null
-            pendingFace = null
-            frameInFlight.set(false)
-            mainHandler.post {
-                abandonedFrame?.success(mapOf("available" to false))
-                result.success(null)
-            }
+            mainHandler.post { result.success(null) }
         }
     }
 
@@ -370,11 +298,6 @@ class MainActivity : FlutterActivity() {
             poseLandmarker = null
             faceLandmarker?.close()
             faceLandmarker = null
-            pendingImage?.close()
-            pendingImage = null
-            pendingResult = null
-            pendingFace = null
-            frameInFlight.set(false)
         }
         inferenceExecutor.shutdown()
         super.onDestroy()

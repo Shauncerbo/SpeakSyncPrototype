@@ -17,6 +17,11 @@ class PoseLandmarkerFrameResult {
     required this.inferenceWidth,
     required this.inferenceHeight,
     this.face,
+    this.poseInferenceDuration = Duration.zero,
+    this.faceInferenceDuration = Duration.zero,
+    this.nativeBusy = false,
+    this.poseError = false,
+    this.faceError = false,
   });
 
   final PoseFrameLandmarks? landmarks;
@@ -26,6 +31,11 @@ class PoseLandmarkerFrameResult {
   final int inferenceWidth;
   final int inferenceHeight;
   final FaceObservation? face;
+  final Duration poseInferenceDuration;
+  final Duration faceInferenceDuration;
+  final bool nativeBusy;
+  final bool poseError;
+  final bool faceError;
 }
 
 /// Optional shared-camera capability; existing pose-only test implementations
@@ -130,9 +140,7 @@ class MethodChannelPostureLandmarker
     );
     final processingMilliseconds =
         (response?['processingTimeMilliseconds'] as num?)?.round() ?? 0;
-    final landmarks = response?['available'] == true
-        ? PoseFrameLandmarks.fromMap(response!)
-        : null;
+    final landmarks = _poseEnabled ? parsePoseObservation(response) : null;
     return PoseLandmarkerFrameResult(
       landmarks: landmarks,
       processingDuration: Duration(milliseconds: processingMilliseconds),
@@ -147,6 +155,17 @@ class MethodChannelPostureLandmarker
       inferenceWidth: (response?['inferenceWidth'] as num?)?.round() ?? 0,
       inferenceHeight: (response?['inferenceHeight'] as num?)?.round() ?? 0,
       face: _faceEnabled ? parseFaceObservation(response?['face']) : null,
+      poseInferenceDuration: Duration(
+        milliseconds:
+            (response?['poseInferenceTimeMilliseconds'] as num?)?.round() ?? 0,
+      ),
+      faceInferenceDuration: Duration(
+        milliseconds:
+            (response?['faceInferenceTimeMilliseconds'] as num?)?.round() ?? 0,
+      ),
+      nativeBusy: response?['busy'] == true,
+      poseError: response?['poseError'] == true,
+      faceError: response?['faceError'] == true,
     );
   }
 
@@ -154,6 +173,16 @@ class MethodChannelPostureLandmarker
   Future<void> close() async {
     if (!Platform.isAndroid) return;
     await _channel.invokeMethod<void>('close');
+  }
+}
+
+PoseFrameLandmarks? parsePoseObservation(Map<Object?, Object?>? response) {
+  if (response?['available'] != true) return null;
+  try {
+    return PoseFrameLandmarks.fromMap(response!);
+  } catch (_) {
+    // One malformed task result must not discard the other task's evidence.
+    return null;
   }
 }
 

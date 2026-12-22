@@ -6,6 +6,7 @@ import 'package:http/http.dart' as http;
 
 import 'groq_transcription_service.dart';
 import 'transcription_audio_evidence.dart';
+import 'speech_transcript.dart';
 
 /// DeepInfra uses the existing transcript interface so live feedback and the
 /// authoritative final transcript keep their established consumers.
@@ -221,7 +222,6 @@ class DeepInfraTranscriptionService extends GroqTranscriptionService {
     var text = (decoded['text'] as String).trim();
     final rejected = <(double, double)>[];
     final segments = decoded['segments'];
-    var segmentsChanged = false;
     // Only rebuild text from a complete segment representation. Missing or
     // malformed optional metadata must not silently erase legitimate speech.
     String compact(String value) => value.replaceAll(RegExp(r'\s+'), '');
@@ -247,13 +247,14 @@ class DeepInfraTranscriptionService extends GroqTranscriptionService {
       }
       if (accepted.length != segments.length) {
         text = accepted.join(' ').trim();
-        segmentsChanged = true;
       }
     }
     final words = <GroqTranscribedWord>[];
     final seenWords = <(double, double, String)>{};
     final rawWords = decoded['words'];
+    text = SpeechTranscript.clean(text);
     if (rawWords is List) {
+      final parsedWords = <GroqTranscribedWord>[];
       for (final item in rawWords) {
         if (item is! Map) continue;
         final interval = _interval(item);
@@ -261,6 +262,22 @@ class DeepInfraTranscriptionService extends GroqTranscriptionService {
         if (interval == null || word is! String || word.trim().isEmpty) {
           continue;
         }
+        parsedWords.add(
+          GroqTranscribedWord(
+            word: word.trim(),
+            startSeconds: interval.$1,
+            endSeconds: interval.$2,
+          ),
+        );
+      }
+      // Strip annotations before rejecting individual words so an annotation
+      // split across word timestamps cannot survive as a partial label.
+      final spoken = GroqTranscriptionResult(
+        text: decoded['text'] as String,
+        words: parsedWords,
+      ).speechOnly();
+      for (final word in spoken.words) {
+        final interval = (word.startSeconds, word.endSeconds);
         final midpoint = (interval.$1 + interval.$2) / 2;
         if (rejected.any(
               (range) => midpoint >= range.$1 && midpoint < range.$2,
@@ -268,14 +285,8 @@ class DeepInfraTranscriptionService extends GroqTranscriptionService {
             evidence?.isSilent(start: interval.$1, end: interval.$2) == true) {
           continue;
         }
-        if (seenWords.add((interval.$1, interval.$2, word.trim()))) {
-          words.add(
-            GroqTranscribedWord(
-              word: word.trim(),
-              startSeconds: interval.$1,
-              endSeconds: interval.$2,
-            ),
-          );
+        if (seenWords.add((interval.$1, interval.$2, word.word))) {
+          words.add(word);
         }
       }
       // Keep the final and timestamped forms consistent. Only use complete
@@ -283,34 +294,35 @@ class DeepInfraTranscriptionService extends GroqTranscriptionService {
       final wordText = words.map((word) => word.word).join(' ');
       // Providers can omit punctuation from word-level metadata. Compare
       // lexical tokens, never replace the original text merely for formatting.
-      String lexical(String value) =>
-          RegExp(
-                r"[\p{L}\p{M}\p{N}]+(?:['’][\p{L}\p{M}\p{N}]+)*",
-                unicode: true,
-              )
-              .allMatches(value.toLowerCase())
-              .map((match) => match.group(0))
-              .join(' ');
-      if (!segmentsChanged &&
-          rawWords.isNotEmpty &&
-          rawWords.every(
-            (item) =>
-                item is Map &&
-                (item['word'] ?? item['text']) is String &&
-                _interval(item) != null,
-          ) &&
-          lexical(
-                rawWords
-                    .map((item) => (item['word'] ?? item['text']) as String)
-                    .join(' '),
-              ) ==
-              lexical((decoded['text'] as String).trim()) &&
-          words.length != rawWords.length) {
+      String lexical(String value) => SpeechTranscript.lexical(value);
+      // Word evidence can refine a retained segment even if a different
+      // segment was already removed. Never restore words rejected by the
+      // segment pass: the remaining lexical tokens must be a subsequence.
+      bool isSubsequence(String subset, String source) {
+        if (subset.isEmpty) return true;
+        final wanted = subset.split(' ');
+        var index = 0;
+        for (final token in source.split(' ')) {
+          if (token == wanted[index] && ++index == wanted.length) return true;
+        }
+        return false;
+      }
+
+      if (rawWords.isNotEmpty &&
+          parsedWords.length == rawWords.length &&
+          lexical(spoken.words.map((word) => word.word).join(' ')) ==
+              lexical(spoken.text) &&
+          words.length != spoken.words.length &&
+          isSubsequence(lexical(wordText), lexical(text)) &&
+          lexical(wordText) != lexical(text)) {
         text = wordText;
       }
       if (lexical(wordText) != lexical(text)) words.clear();
     }
-    return GroqTranscriptionResult(text: text, words: List.unmodifiable(words));
+    return GroqTranscriptionResult(
+      text: text,
+      words: List.unmodifiable(words),
+    ).speechOnly();
   }
 
   @override

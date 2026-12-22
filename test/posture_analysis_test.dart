@@ -126,6 +126,36 @@ void main() {
       expect(tracker.summary.acceptablePercentage, isNull);
     });
 
+    test('interruption excludes even a short camera gap', () {
+      final tracker = PostureSessionTracker();
+      tracker.addFrame(_pose(), Duration.zero);
+      tracker.addFrame(_pose(), const Duration(milliseconds: 300));
+      tracker.interrupt();
+      tracker.addFrame(_tiltedPose(), const Duration(milliseconds: 600));
+      tracker.addFrame(_tiltedPose(), const Duration(milliseconds: 900));
+      expect(tracker.summary.validDuration, const Duration(milliseconds: 600));
+      expect(
+        tracker.summary.acceptableDuration,
+        const Duration(milliseconds: 300),
+      );
+    });
+
+    test('stale and out-of-order frames cannot extend coverage', () {
+      final tracker = PostureSessionTracker();
+      tracker.addFrame(_pose(), const Duration(milliseconds: 300));
+      tracker.addFrame(_pose(), const Duration(milliseconds: 600));
+      tracker.addFrame(_tiltedPose(), const Duration(milliseconds: 400));
+      tracker.addFrame(_pose(), const Duration(milliseconds: 900));
+      tracker.expire(const Duration(seconds: 2));
+      expect(tracker.status, PostureDisplayStatus.positionYourself);
+      tracker.addFrame(_pose(), const Duration(milliseconds: 2200));
+      expect(tracker.summary.validDuration, const Duration(milliseconds: 600));
+      expect(
+        tracker.summary.acceptableDuration,
+        const Duration(milliseconds: 600),
+      );
+    });
+
     test('reset clears durations, smoothing, and previous status', () {
       final tracker = PostureSessionTracker();
       for (var index = 0; index < 8; index++) {

@@ -56,9 +56,8 @@ class LiveFillerFeedbackService {
   Future<void>? _working;
   bool _stopped = false;
   int _acceptedChunkCount = 0;
-  int _manualTranscriptCount = 0;
-  int? _lastProcessedSequence;
-  String? _lastTranscript;
+  bool _completeTimingAvailable = false;
+  int? _lastTimingSequence;
 
   bool get isStopped => _stopped;
 
@@ -111,18 +110,41 @@ class LiveFillerFeedbackService {
           '${directory.path}${Platform.pathSeparator}'
           'speaksync-live-${DateTime.now().microsecondsSinceEpoch}-'
           '${chunk.sequence}.wav';
-      await WavAudio.writeChunk(path, chunk.pcm);
+      // Only send carried context when the provider has demonstrated complete
+      // word timing. Otherwise upload fresh PCM, not a guessed text overlap.
+      final uploadOverlap =
+          _completeTimingAvailable && _lastTimingSequence == chunk.sequence - 1
+          ? chunk.overlap
+          : Duration.zero;
+      final discardedOverlapBytes =
+          (chunk.overlap - uploadOverlap).inMicroseconds *
+          WavAudio.bytesPerSecond ~/
+          Duration.microsecondsPerSecond;
+      final pcm = Uint8List.sublistView(chunk.pcm, discardedOverlapBytes);
+      await WavAudio.writeChunk(path, pcm);
       if (_stopped) return;
-      final result = await transcriber.transcribeWithWordTimestamps(path);
+      final result = (await transcriber.transcribeWithWordTimestamps(
+        path,
+      )).speechOnly();
       if (_stopped) return;
+      _completeTimingAvailable = result.hasCompleteTiming(
+        pcm.length / WavAudio.bytesPerSecond,
+      );
+      _lastTimingSequence = _completeTimingAvailable ? chunk.sequence : null;
+      // A provider can omit or return incomplete timestamps on any request.
+      // Skip that ambiguous overlap result instead of guessing which words
+      // were repeats. The next request resumes on fresh-only audio.
+      if (uploadOverlap > Duration.zero && !_completeTimingAvailable) return;
       _handlePartialResult(
         result,
-        sequence: chunk.sequence,
-        overlap: chunk.overlap,
+        overlap: uploadOverlap,
+        useTiming: _completeTimingAvailable,
       );
     } on Object {
       // Network, rate-limit, timeout, invalid response, and file errors only
       // affect this live chunk. The full recording and timer keep running.
+      _completeTimingAvailable = false;
+      _lastTimingSequence = null;
     } finally {
       if (path != null) {
         try {
@@ -139,53 +161,30 @@ class LiveFillerFeedbackService {
   void handlePartialTranscript(String transcript) {
     _handlePartialResult(
       GroqTranscriptionResult(text: transcript),
-      sequence: _manualTranscriptCount++,
       overlap: Duration.zero,
     );
   }
 
   void _handlePartialResult(
-    GroqTranscriptionResult result, {
-    required int sequence,
+    GroqTranscriptionResult rawResult, {
     required Duration overlap,
+    bool useTiming = false,
   }) {
     if (_stopped) return;
+    final result = rawResult.speechOnly();
     final normalized = FillerAnalysis.normalizeTranscript(result.text).trim();
     if (normalized.isEmpty) return;
 
-    final isConsecutive =
-        _lastProcessedSequence == null ||
-        sequence == _lastProcessedSequence! + 1;
-    String novelTranscript;
-    String paceTranscript;
-    if (result.words.isNotEmpty) {
-      novelTranscript = transcriptAfterOverlap(result.words, overlap);
-      paceTranscript = novelTranscript;
-    } else {
-      // Some provider responses or test doubles may omit word timestamps.
-      // Exact suffix/prefix removal is a conservative fallback. Only compare
-      // consecutive processed chunks so a dropped pending request cannot make
-      // unrelated later speech look duplicated.
-      final repeatedPrefixEnd = isConsecutive && overlap > Duration.zero
-          ? _repeatedPrefixEnd(_lastTranscript, normalized)
-          : 0;
-      // Identical complete responses are ambiguous without timestamps: they
-      // could be a deliberate repeated utterance in the new audio.
-      novelTranscript = repeatedPrefixEnd == normalized.length
-          ? normalized
-          : normalized.substring(repeatedPrefixEnd).trim();
-      // Without overlap, identical text may be genuinely repeated speech.
-      paceTranscript = overlap > Duration.zero ? novelTranscript : normalized;
-    }
-    _lastTranscript = normalized;
-    _lastProcessedSequence = sequence;
-    if (novelTranscript.isEmpty && paceTranscript.isEmpty) return;
+    final novelTranscript = useTiming && overlap > Duration.zero
+        ? transcriptAfterOverlap(result.words, overlap)
+        : normalized;
+    if (novelTranscript.isEmpty) return;
 
     final paceCallback = onPace;
     if (paceCallback != null) {
       // The carried-over audio is context only. Count novel words against the
       // normal ten-second capture cadence, not the longer uploaded WAV.
-      final pace = SpeakingPace.fromTranscript(paceTranscript, chunkDuration);
+      final pace = SpeakingPace.fromTranscript(novelTranscript, chunkDuration);
       final wpm = pace.wordsPerMinute;
       if (pace.totalWords >= minimumPaceWords && wpm != null) {
         _recentPaceValues.add(wpm);
@@ -249,33 +248,6 @@ class LiveFillerFeedbackService {
           Duration.microsecondsPerSecond ~/
           WavAudio.bytesPerSecond,
     );
-  }
-
-  static int _repeatedPrefixEnd(String? previous, String current) {
-    if (previous == null || previous.isEmpty || current.isEmpty) return 0;
-    final tokenPattern = RegExp(
-      r"[\p{L}\p{N}]+(?:'[\p{L}\p{N}]+)*",
-      unicode: true,
-    );
-    final previousTokens = tokenPattern.allMatches(previous).toList();
-    final currentTokens = tokenPattern.allMatches(current).toList();
-    final maximum = previousTokens.length < currentTokens.length
-        ? previousTokens.length
-        : currentTokens.length;
-    for (var count = maximum; count > 0; count--) {
-      var matches = true;
-      for (var index = 0; index < count; index++) {
-        final previousToken =
-            previousTokens[previousTokens.length - count + index].group(0);
-        final currentToken = currentTokens[index].group(0);
-        if (previousToken != currentToken) {
-          matches = false;
-          break;
-        }
-      }
-      if (matches) return currentTokens[count - 1].end;
-    }
-    return 0;
   }
 
   static String _classifyPace(double wpm) {

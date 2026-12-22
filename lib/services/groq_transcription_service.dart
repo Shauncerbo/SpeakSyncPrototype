@@ -5,6 +5,7 @@ import 'dart:io';
 import 'package:http/http.dart' as http;
 
 import 'transcription_audio_evidence.dart';
+import 'speech_transcript.dart';
 
 enum GroqWhisperModel {
   turbo('whisper-large-v3-turbo'),
@@ -58,6 +59,62 @@ class GroqTranscriptionResult {
 
   final String text;
   final List<GroqTranscribedWord> words;
+
+  bool hasCompleteTiming(double audioSeconds) {
+    if (words.isEmpty || !audioSeconds.isFinite || audioSeconds <= 0) {
+      return false;
+    }
+    var lastStart = 0.0;
+    for (final word in words) {
+      if (!word.startSeconds.isFinite ||
+          !word.endSeconds.isFinite ||
+          word.startSeconds < lastStart ||
+          word.endSeconds < word.startSeconds ||
+          word.endSeconds > audioSeconds) {
+        return false;
+      }
+      lastStart = word.startSeconds;
+    }
+    final spoken = SpeechTranscript.lexical(text);
+    return spoken.isNotEmpty &&
+        spoken ==
+            SpeechTranscript.lexical(words.map((word) => word.word).join(' '));
+  }
+
+  /// Remove annotations even when a provider splits an annotation across
+  /// multiple timed tokens. Preserve original times for actual speech.
+  GroqTranscriptionResult speechOnly() {
+    final joined = words.map((word) => word.word).join(' ');
+    final ranges = SpeechTranscript.annotations(joined).toList();
+    final retained = <GroqTranscribedWord>[];
+    var offset = 0;
+    for (final word in words) {
+      final end = offset + word.word.length;
+      var cleaned = word.word;
+      for (final match in ranges.reversed) {
+        if (match.start < end && match.end > offset) {
+          final first = (match.start - offset).clamp(0, word.word.length);
+          final last = (match.end - offset).clamp(0, word.word.length);
+          cleaned = cleaned.replaceRange(first, last, '');
+        }
+      }
+      cleaned = cleaned.trim();
+      if (cleaned.isNotEmpty) {
+        retained.add(
+          GroqTranscribedWord(
+            word: cleaned,
+            startSeconds: word.startSeconds,
+            endSeconds: word.endSeconds,
+          ),
+        );
+      }
+      offset = end + 1;
+    }
+    return GroqTranscriptionResult(
+      text: SpeechTranscript.clean(text),
+      words: List.unmodifiable(retained),
+    );
+  }
 }
 
 class GroqTranscriptionService {
@@ -231,7 +288,7 @@ class GroqTranscriptionService {
           'Groq did not return transcript text.',
         );
       }
-      final cleaned = transcript.trim();
+      final cleaned = SpeechTranscript.clean(transcript);
       if (cleaned.isEmpty) {
         throw const TranscriptionException(
           TranscriptionFailureType.emptyTranscript,
@@ -243,7 +300,7 @@ class GroqTranscriptionService {
         words: includeWordTimestamps
             ? _readWordTimestamps(decoded['words'])
             : const [],
-      );
+      ).speechOnly();
     } on TranscriptionException {
       rethrow;
     } on TimeoutException {

@@ -2,6 +2,53 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:speaksync_prototype/services/posture_performance.dart';
 
 void main() {
+  test('capture freshness uses the unchanged gap with no padding', () {
+    const captured = Duration(seconds: 1);
+    const gap = Duration(milliseconds: 700);
+    expect(
+      isFreshVisualSample(
+        capturedAt: captured,
+        receivedAt: captured + gap,
+        maximumAge: gap,
+      ),
+      isTrue,
+    );
+    expect(
+      isFreshVisualSample(
+        capturedAt: captured,
+        receivedAt: captured + gap + const Duration(microseconds: 1),
+        maximumAge: gap,
+      ),
+      isFalse,
+    );
+    expect(
+      isFreshVisualSample(
+        capturedAt: captured,
+        receivedAt: Duration.zero,
+        maximumAge: gap,
+      ),
+      isFalse,
+    );
+  });
+  test(
+    'coverage diagnostics distinguish missing landmarks from stale frames',
+    () {
+      final diagnostics = VisualCoverageDiagnostics();
+      diagnostics.recordPose(VisualSampleQuality.valid);
+      diagnostics.recordFace(VisualSampleQuality.missing);
+      diagnostics.recordFace(VisualSampleQuality.stale);
+      diagnostics.recordTiming(
+        const Duration(milliseconds: 100),
+        const Duration(milliseconds: 200),
+      );
+      expect(diagnostics.poseCount(VisualSampleQuality.valid), 1);
+      expect(diagnostics.faceCount(VisualSampleQuality.missing), 1);
+      expect(diagnostics.faceCount(VisualSampleQuality.stale), 1);
+      expect(diagnostics.summary(), contains('face avg 200.0ms'));
+      diagnostics.reset();
+      expect(diagnostics.faceCount(VisualSampleQuality.stale), 0);
+    },
+  );
   test('pose gate targets about 3.3 FPS by default', () {
     const config = PosturePerformanceConfig();
     expect(config.analysisInterval, const Duration(milliseconds: 300));

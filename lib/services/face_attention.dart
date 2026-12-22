@@ -144,6 +144,7 @@ class FaceAttentionTracker {
   Duration _valid = Duration.zero;
   Duration _facing = Duration.zero;
   Duration? _last;
+  Duration? _lastSample;
   FaceAttentionState _status = FaceAttentionState.unavailable;
 
   FaceAttentionState get status => _status;
@@ -162,17 +163,20 @@ class FaceAttentionTracker {
       interrupt();
       return _status;
     }
+    if (_lastSample != null && timestamp <= _lastSample!) return _status;
+    _lastSample = timestamp;
     final orientation = analyzer.analyze(face);
     if (orientation == null) {
       interrupt();
+      _lastSample = timestamp;
       return _status;
     }
     final previous = _last;
     final previousStatus = _status;
     if (previous != null &&
-        (timestamp <= previous ||
-            timestamp - previous > thresholds.maximumSampleGap)) {
+        timestamp - previous > thresholds.maximumSampleGap) {
       interrupt();
+      _lastSample = timestamp;
     }
     _window.add(orientation);
     if (_window.length > thresholds.smoothingWindowSize) _window.removeAt(0);
@@ -213,14 +217,18 @@ class FaceAttentionTracker {
     return _status;
   }
 
+  bool isExpired(Duration timestamp) =>
+      _last != null && timestamp - _last! > thresholds.maximumSampleGap;
+
   void expire(Duration timestamp) {
-    if (_last != null && timestamp - _last! > thresholds.maximumSampleGap) {
+    if (isExpired(timestamp)) {
       interrupt();
     }
   }
 
   void interrupt() {
     _last = null;
+    _lastSample = null;
     _window.clear();
     _status = FaceAttentionState.unavailable;
   }

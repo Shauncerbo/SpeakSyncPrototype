@@ -186,6 +186,7 @@ class PostureSessionTracker {
   Duration _validDuration = Duration.zero;
   Duration _acceptableDuration = Duration.zero;
   Duration? _lastValidTimestamp;
+  Duration? _lastSampleTimestamp;
   PostureFrameClassification? _lastValidClassification;
   int _invalidStreak = 0;
   PostureDisplayStatus _status = PostureDisplayStatus.positionYourself;
@@ -196,11 +197,16 @@ class PostureSessionTracker {
     PoseFrameLandmarks? landmarks,
     Duration timestamp,
   ) {
+    if (_lastSampleTimestamp != null && timestamp <= _lastSampleTimestamp!) {
+      return _status;
+    }
+    _lastSampleTimestamp = timestamp;
     final result = analyzer.analyze(landmarks);
     if (result.classification == PostureFrameClassification.invalid) {
       _invalidStreak++;
       _lastValidTimestamp = null;
       _lastValidClassification = null;
+      _window.clear();
       if (_invalidStreak >= thresholds.minimumSamplesForStatus) {
         _status = PostureDisplayStatus.positionYourself;
       }
@@ -212,11 +218,15 @@ class PostureSessionTracker {
     final previousClassification = _lastValidClassification;
     if (previousTimestamp != null && previousClassification != null) {
       final gap = timestamp - previousTimestamp;
-      if (!gap.isNegative && gap <= thresholds.maximumSampleGap) {
+      if (gap <= Duration.zero) return _status;
+      if (gap <= thresholds.maximumSampleGap) {
         _validDuration += gap;
         if (previousClassification == PostureFrameClassification.acceptable) {
           _acceptableDuration += gap;
         }
+      } else {
+        interrupt();
+        _lastSampleTimestamp = timestamp;
       }
     }
     _lastValidTimestamp = timestamp;
@@ -244,13 +254,30 @@ class PostureSessionTracker {
     minimumValidDuration: thresholds.minimumValidDuration,
   );
 
-  void reset() {
+  /// Break continuity on an interrupted camera or invalid transport result.
+  /// Previously measured time stays intact, but no gap is counted as posture.
+  void interrupt() {
     _window.clear();
-    _validDuration = Duration.zero;
-    _acceptableDuration = Duration.zero;
     _lastValidTimestamp = null;
+    _lastSampleTimestamp = null;
     _lastValidClassification = null;
     _invalidStreak = 0;
     _status = PostureDisplayStatus.positionYourself;
+  }
+
+  bool isExpired(Duration timestamp) =>
+      _lastSampleTimestamp != null &&
+      timestamp - _lastSampleTimestamp! > thresholds.maximumSampleGap;
+
+  void expire(Duration timestamp) {
+    if (isExpired(timestamp)) {
+      interrupt();
+    }
+  }
+
+  void reset() {
+    interrupt();
+    _validDuration = Duration.zero;
+    _acceptableDuration = Duration.zero;
   }
 }

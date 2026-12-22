@@ -117,3 +117,79 @@ class PosePerformanceDiagnostics {
 
 int boundedInferenceDimension(int requested) =>
     math.max(128, math.min(640, requested));
+
+/// Compare camera acquisition to response delivery using the same monotonic
+/// rehearsal clock. No extension of the existing measurement gap thresholds.
+bool isFreshVisualSample({
+  required Duration capturedAt,
+  required Duration receivedAt,
+  required Duration maximumAge,
+}) {
+  final age = receivedAt - capturedAt;
+  return age >= Duration.zero && age <= maximumAge;
+}
+
+enum VisualSampleQuality {
+  valid,
+  missing,
+  invalidLandmarks,
+  stale,
+  nativeError,
+}
+
+/// Counts only events, not student images or coordinates. Used to distinguish
+/// visibility losses from transport/inference delays in private device logs.
+class VisualCoverageDiagnostics {
+  final Map<VisualSampleQuality, int> _pose = {};
+  final Map<VisualSampleQuality, int> _face = {};
+  int nativeBusy = 0;
+  int transportFailures = 0;
+  int _poseFrames = 0;
+  int _faceFrames = 0;
+  int _poseMicros = 0;
+  int _faceMicros = 0;
+
+  void recordPose(VisualSampleQuality quality) =>
+      _pose.update(quality, (v) => v + 1, ifAbsent: () => 1);
+  void recordFace(VisualSampleQuality quality) =>
+      _face.update(quality, (v) => v + 1, ifAbsent: () => 1);
+  int poseCount(VisualSampleQuality quality) => _pose[quality] ?? 0;
+  int faceCount(VisualSampleQuality quality) => _face[quality] ?? 0;
+  void recordTiming(
+    Duration pose,
+    Duration face, {
+    bool poseRan = true,
+    bool faceRan = true,
+  }) {
+    if (poseRan) {
+      _poseFrames++;
+      _poseMicros += pose.inMicroseconds;
+    }
+    if (faceRan) {
+      _faceFrames++;
+      _faceMicros += face.inMicroseconds;
+    }
+  }
+
+  String summary() {
+    String counts(Map<VisualSampleQuality, int> values) => VisualSampleQuality
+        .values
+        .map((q) => '${q.name}=${values[q] ?? 0}')
+        .join(', ');
+    String average(int micros, int frames) => frames == 0
+        ? 'n/a'
+        : '${(micros / frames / 1000).toStringAsFixed(1)}ms';
+    return 'Pose [${counts(_pose)}]; Face [${counts(_face)}]; pose avg ${average(_poseMicros, _poseFrames)}; face avg ${average(_faceMicros, _faceFrames)}; native busy $nativeBusy; transport failures $transportFailures';
+  }
+
+  void reset() {
+    _pose.clear();
+    _face.clear();
+    nativeBusy = 0;
+    transportFailures = 0;
+    _poseFrames = 0;
+    _faceFrames = 0;
+    _poseMicros = 0;
+    _faceMicros = 0;
+  }
+}

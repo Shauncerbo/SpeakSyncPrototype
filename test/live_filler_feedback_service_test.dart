@@ -17,6 +17,7 @@ class _Transcriber extends GroqTranscriptionService {
   final responses = <Future<String> Function()>[];
   final wordResponses = <List<GroqTranscribedWord>>[];
   final paths = <String>[];
+  final uploadedPcmLengths = <int>[];
   int active = 0;
   int maximumActive = 0;
 
@@ -29,6 +30,7 @@ class _Transcriber extends GroqTranscriptionService {
       final bytes = await File(audioPath).readAsBytes();
       expect(String.fromCharCodes(bytes.sublist(0, 4)), 'RIFF');
       expect(bytes.length, greaterThan(44));
+      uploadedPcmLengths.add(bytes.length - 44);
       return await responses.removeAt(0)();
     } finally {
       active--;
@@ -75,6 +77,7 @@ void main() {
       Uint8List.fromList([value, 0, value + 1, 0]);
   Uint8List overlappedAudio() =>
       Uint8List((10 * 32000) + (750 * 32))..[24000] = 1;
+  Uint8List completeAudio() => Uint8List(320000)..[100] = 1;
   String words(int count) => List.filled(count, 'word').join(' ');
 
   test(
@@ -329,23 +332,41 @@ void main() {
   });
 
   test(
-    'fillers repeated only in overlapping transcript text alert once',
+    'text-only provider uploads fresh audio and preserves repeated speech',
     () async {
-      transcriber.responses.addAll([
-        () async => 'Today we say ano',
-        () async => 'say ano before starting',
-        () async => 'before starting, kuan, continue',
-      ]);
-      for (var index = 0; index < 3; index++) {
-        service.accept(index == 0 ? audio() : overlappedAudio());
-        await _until(
-          () =>
-              transcriber.paths.length == index + 1 && transcriber.active == 0,
-        );
-      }
-      expect(alerts, ['ano', 'kuan']);
+      transcriber.responses.addAll([() async => 'Kuan!', () async => 'Kuan!']);
+      service.accept(completeAudio());
+      await _until(() => alerts.length == 1);
+      service.accept(overlappedAudio());
+      await _until(() => alerts.length == 2);
+      expect(alerts, ['kuan', 'kuan']);
+      expect(transcriber.uploadedPcmLengths, [320000, 320000]);
     },
   );
+
+  test('live annotation labels do not produce filler or pace words', () async {
+    service.handlePartialTranscript('[background noise] (laughter) kuan kuan');
+    expect(alerts, ['kuan', 'kuan']);
+    expect(paceUpdates, isEmpty);
+    service.handlePartialTranscript('[Music] ano practice is important');
+    expect(paceUpdates.single.wordsPerMinute, 24);
+  });
+
+  test('text-only provider never uploads duplicate overlap samples', () async {
+    transcriber.responses.addAll([
+      () async => 'Today we say ano',
+      () async => 'before starting',
+      () async => 'kuan, continue',
+    ]);
+    for (var index = 0; index < 3; index++) {
+      service.accept(index == 0 ? completeAudio() : overlappedAudio());
+      await _until(
+        () => transcriber.paths.length == index + 1 && transcriber.active == 0,
+      );
+    }
+    expect(alerts, ['ano', 'kuan']);
+    expect(transcriber.uploadedPcmLengths, [320000, 320000, 320000]);
+  });
 
   test(
     'timestamped overlap is excluded from filler alerts and live WPM',
@@ -383,13 +404,14 @@ void main() {
         ],
       ]);
 
-      service.accept(audio());
+      service.accept(completeAudio());
       await _until(() => paceUpdates.length == 1);
       service.accept(overlappedAudio());
       await _until(() => paceUpdates.length == 2);
 
       expect(alerts, ['ano']);
       expect(paceUpdates.last.wordsPerMinute, 120);
+      expect(transcriber.uploadedPcmLengths, [320000, 344000]);
     },
   );
 
@@ -397,22 +419,22 @@ void main() {
     'a natural repeated filler after overlap remains a new detection',
     () async {
       transcriber.responses.addAll([
-        () async => 'Ano ${words(4)}',
+        () async => '${words(4)} Ano',
         () async => 'ano ano ${words(4)}',
       ]);
       transcriber.wordResponses.addAll([
         [
-          const GroqTranscribedWord(
-            word: 'Ano',
-            startSeconds: 9.4,
-            endSeconds: 9.7,
-          ),
           for (var index = 0; index < 4; index++)
             GroqTranscribedWord(
               word: 'word',
               startSeconds: index.toDouble(),
               endSeconds: index + 0.2,
             ),
+          const GroqTranscribedWord(
+            word: 'Ano',
+            startSeconds: 9.4,
+            endSeconds: 9.7,
+          ),
         ],
         [
           const GroqTranscribedWord(
@@ -434,12 +456,48 @@ void main() {
         ],
       ]);
 
-      service.accept(audio());
+      service.accept(completeAudio());
       await _until(() => alerts.length == 1);
       service.accept(overlappedAudio());
       await _until(() => alerts.length == 2);
 
       expect(alerts, ['ano', 'ano']);
+    },
+  );
+
+  test(
+    'missing timing on an overlapped response skips feedback and recovers fresh-only',
+    () async {
+      transcriber.responses.addAll([
+        () async => 'ano',
+        () async => 'ano ano',
+        () async => 'kuan',
+      ]);
+      transcriber.wordResponses.addAll([
+        [
+          const GroqTranscribedWord(
+            word: 'ano',
+            startSeconds: 9.4,
+            endSeconds: 9.7,
+          ),
+        ],
+        [],
+        [],
+      ]);
+      service.accept(completeAudio());
+      await _until(() => alerts.length == 1);
+      service.accept(overlappedAudio());
+      await _until(
+        () =>
+            transcriber.paths.length == 2 &&
+            transcriber.active == 0 &&
+            directory.listSync().isEmpty,
+      );
+      expect(alerts, ['ano']);
+      service.accept(overlappedAudio());
+      await _until(() => alerts.length == 2);
+      expect(alerts, ['ano', 'kuan']);
+      expect(transcriber.uploadedPcmLengths, [320000, 344000, 320000]);
     },
   );
 
@@ -450,6 +508,35 @@ void main() {
     ], const Duration(milliseconds: 750));
 
     expect(transcript, 'kuan');
+  });
+
+  test('partial or out-of-range timing cannot authorize overlap', () {
+    const word = GroqTranscribedWord(
+      word: 'kuan',
+      startSeconds: 0.2,
+      endSeconds: 0.5,
+    );
+    expect(
+      const GroqTranscriptionResult(
+        text: 'kuan ano',
+        words: [word],
+      ).hasCompleteTiming(10),
+      isFalse,
+    );
+    expect(
+      const GroqTranscriptionResult(
+        text: 'kuan',
+        words: [word],
+      ).hasCompleteTiming(.4),
+      isFalse,
+    );
+    expect(
+      const GroqTranscriptionResult(
+        text: 'Kuan!',
+        words: [word],
+      ).hasCompleteTiming(10),
+      isTrue,
+    );
   });
 
   test('a new service clears duplicate and rolling pace state', () async {

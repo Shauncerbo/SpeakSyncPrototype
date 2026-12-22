@@ -35,6 +35,7 @@ import '../services/performance_scoring.dart';
 import '../services/script_comparison_service.dart';
 import '../services/speech_document_service.dart';
 import '../services/speaking_pace.dart';
+import '../services/speech_transcript.dart';
 import '../services/topic_attempt_tracking.dart';
 import '../state/app_state.dart';
 import '../widgets/common_widgets.dart';
@@ -1517,6 +1518,7 @@ class _RehearsalScreenState extends State<RehearsalScreen> {
   bool _postureStreamActive = false;
   bool _postureLandmarkerInitialized = false;
   bool _visualStarting = false;
+  Future<bool>? _visualPreparation;
   int _lastNativeFrameTimestamp = 0;
   int _postureGeneration = 0;
   late final PostureLandmarker _postureLandmarker;
@@ -1537,6 +1539,8 @@ class _RehearsalScreenState extends State<RehearsalScreen> {
   late final PoseFrameGate _postureFrameGate;
   final PosePerformanceDiagnostics _postureDiagnostics =
       PosePerformanceDiagnostics();
+  final VisualCoverageDiagnostics _visualCoverageDiagnostics =
+      VisualCoverageDiagnostics();
   Timer? _postureDiagnosticsTimer;
   final ValueNotifier<String> _postureStatus = ValueNotifier(
     'Position yourself',
@@ -1613,6 +1617,7 @@ class _RehearsalScreenState extends State<RehearsalScreen> {
         if (!_hasStarted && !_starting) _cancelCountdown(resumeNoise: false);
       },
       onPause: () {
+        _previewInForeground = false;
         if (_hasStarted) {
           // Background audio continuity is platform-dependent; do not rank a
           // potentially incomplete capture as a complete speech measurement.
@@ -1621,7 +1626,6 @@ class _RehearsalScreenState extends State<RehearsalScreen> {
           unawaited(_stopPostureAnalysis(closeLandmarker: false));
         }
         if (!_hasStarted) {
-          _previewInForeground = false;
           unawaited(_stopAmbientNoise());
         }
       },
@@ -1779,6 +1783,17 @@ class _RehearsalScreenState extends State<RehearsalScreen> {
       return;
     }
     setState(() => _countdown = 3);
+    // Load the existing models during the countdown, without starting the
+    // image stream or counting any rehearsal/analysis time yet.
+    final setup = AppStateScope.of(context, listen: false).currentSetup;
+    if (_cameraReady && _cameraEnabled && _previewInForeground) {
+      unawaited(
+        _prepareVisualLandmarkers(
+          pose: setup?.monitorBodyLanguage == true,
+          face: setup?.monitorCameraAttention == true,
+        ),
+      );
+    }
     _countdownTimer = Timer.periodic(const Duration(seconds: 1), (timer) {
       if (!mounted || _leaving) {
         timer.cancel();
@@ -2186,8 +2201,46 @@ class _RehearsalScreenState extends State<RehearsalScreen> {
     await _resumeAmbientNoise();
   }
 
+  Future<bool> _prepareVisualLandmarkers({
+    required bool pose,
+    required bool face,
+  }) {
+    if (!pose && !face) return Future.value(false);
+    if (_postureLandmarkerInitialized) return Future.value(true);
+    return _visualPreparation ??= _loadVisualLandmarkers(
+      pose: pose,
+      face: face,
+    ).whenComplete(() => _visualPreparation = null);
+  }
+
+  Future<bool> _loadVisualLandmarkers({
+    required bool pose,
+    required bool face,
+  }) async {
+    try {
+      final landmarker = _postureLandmarker;
+      if (landmarker is CameraLandmarkerMonitoring) {
+        await (landmarker as CameraLandmarkerMonitoring)
+            .configureMonitoring(pose: pose, face: face)
+            .timeout(const Duration(seconds: 5));
+      }
+      await landmarker.initialize().timeout(const Duration(seconds: 5));
+      _postureLandmarkerInitialized = true;
+      return true;
+    } catch (_) {
+      return false;
+    }
+  }
+
   Future<void> _startPostureAnalysis() async {
-    if (!mounted || _ending || _paused || _visualStarting) return;
+    if (!mounted ||
+        _ending ||
+        _paused ||
+        _visualStarting ||
+        !_previewInForeground ||
+        _postureStreamActive) {
+      return;
+    }
     final setup = AppStateScope.of(context, listen: false).currentSetup;
     if (!shouldRunPostureAnalysis(
       monitoringEnabled:
@@ -2205,30 +2258,20 @@ class _RehearsalScreenState extends State<RehearsalScreen> {
     final generation = _postureGeneration;
 
     try {
-      final landmarker = _postureLandmarker;
-      if (landmarker is CameraLandmarkerMonitoring) {
-        await (landmarker as CameraLandmarkerMonitoring)
-            .configureMonitoring(
-              pose: setup?.monitorBodyLanguage == true,
-              face: setup?.monitorCameraAttention == true,
-            )
-            .timeout(const Duration(seconds: 5));
-      }
-      if (!_postureLandmarkerInitialized) {
-        await _postureLandmarker.initialize().timeout(
-          const Duration(seconds: 5),
+      if (!await _prepareVisualLandmarkers(
+        pose: setup?.monitorBodyLanguage == true,
+        face: setup?.monitorCameraAttention == true,
+      )) {
+        throw const PostureLandmarkerException(
+          'Visual model initialization unavailable.',
         );
-        _postureLandmarkerInitialized = true;
       }
-      if (!mounted) {
-        await _postureLandmarker.close().timeout(const Duration(seconds: 3));
-        _postureLandmarkerInitialized = false;
-        return;
-      }
+      if (!mounted) return;
       if (generation != _postureGeneration ||
           _ending ||
           _paused ||
-          !_cameraEnabled) {
+          !_cameraEnabled ||
+          !_previewInForeground) {
         return;
       }
       if (!controller.value.isStreamingImages) {
@@ -2245,11 +2288,29 @@ class _RehearsalScreenState extends State<RehearsalScreen> {
       _faceWatchdog?.cancel();
       _faceWatchdog = Timer.periodic(const Duration(milliseconds: 500), (_) {
         if (!mounted || _ending || !_postureStreamActive) return;
-        _faceTracker.expire(_postureClock.elapsed);
-        _faceStatus.value = _faceTracker.status;
-        if (_faceTracker.status == FaceAttentionState.unavailable) {
+        final now = _postureClock.elapsed;
+        // A timely captured frame may still be on the worker. Expire the
+        // displayed status, but let real capture timestamps decide continuity.
+        if (_faceTracker.isExpired(now)) {
+          if (!_postureFrameGate.isBusy) _faceTracker.expire(now);
+          _faceStatus.value = FaceAttentionState.unavailable;
           _faceWarningController.reset();
           _faceWarning.value = false;
+          _faceMissingWarningController.reset();
+          _faceMissingWarning.value = null;
+        }
+        if (_postureTracker.isExpired(now)) {
+          if (!_postureFrameGate.isBusy) _postureTracker.expire(now);
+          _posture = 'Position yourself';
+          _postureStatus.value = _posture;
+          _resetPostureWarning();
+          _cameraFramingStatus.value = CameraFramingState.unavailable;
+          _framingWarning.value = null;
+          if (!_postureFrameGate.isBusy) {
+            _cameraFramingTracker.reset();
+            _framingSummary.interrupt();
+            _framingWarningController.reset();
+          }
         }
       });
       _postureDiagnostics.start();
@@ -2276,6 +2337,7 @@ class _RehearsalScreenState extends State<RehearsalScreen> {
       if (mounted &&
           !_ending &&
           !_paused &&
+          _previewInForeground &&
           _cameraEnabled &&
           generation != _postureGeneration) {
         unawaited(_startPostureAnalysis());
@@ -2286,9 +2348,13 @@ class _RehearsalScreenState extends State<RehearsalScreen> {
   Future<void> _stopPostureAnalysis({bool closeLandmarker = false}) async {
     _postureGeneration++;
     _postureStreamActive = false;
+    // Recheck each task on resume, including a task that previously failed
+    // initialization. Native initialization is idempotent for loaded models.
+    _postureLandmarkerInitialized = false;
     _faceWatchdog?.cancel();
     _faceWatchdog = null;
     _interruptFaceAnalysis();
+    _interruptPoseAnalysis();
     if (kDebugMode && _postureDiagnostics.processedFrames > 0) {
       debugPrint(
         _postureDiagnostics.summary(
@@ -2301,12 +2367,6 @@ class _RehearsalScreenState extends State<RehearsalScreen> {
     _postureDiagnostics.reset();
     _postureDiagnosticsTimer?.cancel();
     _postureDiagnosticsTimer = null;
-    _resetPostureWarning();
-    _cameraFramingTracker.reset();
-    _framingSummary.interrupt();
-    _cameraFramingStatus.value = CameraFramingState.unavailable;
-    _framingWarningController.reset();
-    _framingWarning.value = null;
     final controller = _cameraController;
     if (controller?.value.isStreamingImages == true) {
       try {
@@ -2318,6 +2378,7 @@ class _RehearsalScreenState extends State<RehearsalScreen> {
     // Configuration may have loaded Face even when Pose initialization failed.
     if (closeLandmarker) {
       try {
+        await _visualPreparation;
         await _postureLandmarker.close().timeout(const Duration(seconds: 3));
       } catch (_) {
         // Native cleanup is best-effort.
@@ -2332,6 +2393,7 @@ class _RehearsalScreenState extends State<RehearsalScreen> {
     _invalidFaceSamples = 0;
     _skippedVisualFrames = 0;
     _visualInitializationDelay = null;
+    _visualCoverageDiagnostics.reset();
     _faceTracker.reset();
     _faceWarningController.reset();
     _faceStatus.value = FaceAttentionState.unavailable;
@@ -2363,9 +2425,10 @@ class _RehearsalScreenState extends State<RehearsalScreen> {
     if (!_postureStreamActive || _paused || _ending || !_cameraEnabled) {
       return;
     }
-    if (!_postureFrameGate.tryAcquire(_postureClock.elapsed)) return;
+    final capturedAt = _postureClock.elapsed;
+    if (!_postureFrameGate.tryAcquire(capturedAt)) return;
     final generation = _postureGeneration;
-    unawaited(_analyzePostureFrame(image, generation));
+    unawaited(_analyzePostureFrame(image, generation, capturedAt));
   }
 
   void _interruptFaceAnalysis() {
@@ -2377,7 +2440,23 @@ class _RehearsalScreenState extends State<RehearsalScreen> {
     _faceWarning.value = false;
   }
 
-  Future<void> _analyzePostureFrame(CameraImage image, int generation) async {
+  void _interruptPoseAnalysis() {
+    _postureTracker.interrupt();
+    _posture = 'Position yourself';
+    _postureStatus.value = _posture;
+    _resetPostureWarning();
+    _cameraFramingTracker.reset();
+    _framingSummary.interrupt();
+    _cameraFramingStatus.value = CameraFramingState.unavailable;
+    _framingWarningController.reset();
+    _framingWarning.value = null;
+  }
+
+  Future<void> _analyzePostureFrame(
+    CameraImage image,
+    int generation,
+    Duration sampleTime,
+  ) async {
     try {
       final controller = _cameraController;
       if (controller == null) return;
@@ -2386,7 +2465,6 @@ class _RehearsalScreenState extends State<RehearsalScreen> {
           ? _lastNativeFrameTimestamp + 1
           : now;
       _lastNativeFrameTimestamp = timestamp;
-      final sampleTime = _postureClock.elapsed;
       final result = await _postureLandmarker
           .analyze(
             image: image,
@@ -2405,6 +2483,9 @@ class _RehearsalScreenState extends State<RehearsalScreen> {
       if (!mounted ||
           generation != _postureGeneration ||
           !_postureStreamActive ||
+          _paused ||
+          !_cameraEnabled ||
+          !_previewInForeground ||
           _ending) {
         return;
       }
@@ -2414,17 +2495,38 @@ class _RehearsalScreenState extends State<RehearsalScreen> {
         inferenceDuration: result.inferenceDuration,
       );
       final setup = AppStateScope.of(context, listen: false).currentSetup!;
+      final receivedAt = _postureClock.elapsed;
+      _visualCoverageDiagnostics.recordTiming(
+        result.poseInferenceDuration,
+        result.faceInferenceDuration,
+        poseRan: setup.monitorBodyLanguage && !result.nativeBusy,
+        faceRan: setup.monitorCameraAttention && !result.nativeBusy,
+      );
+      if (result.nativeBusy) _visualCoverageDiagnostics.nativeBusy++;
       if (setup.monitorCameraAttention) {
-        final fresh =
-            _postureClock.elapsed - sampleTime <=
-            _faceTracker.thresholds.maximumSampleGap;
+        final fresh = isFreshVisualSample(
+          capturedAt: sampleTime,
+          receivedAt: receivedAt,
+          maximumAge: _faceTracker.thresholds.maximumSampleGap,
+        );
+        final faceValid =
+            const HeadOrientationAnalyzer().analyze(result.face) != null;
+        _visualCoverageDiagnostics.recordFace(
+          !fresh
+              ? VisualSampleQuality.stale
+              : result.faceError || result.nativeBusy
+              ? VisualSampleQuality.nativeError
+              : result.face == null
+              ? VisualSampleQuality.missing
+              : !faceValid
+              ? VisualSampleQuality.invalidLandmarks
+              : VisualSampleQuality.valid,
+        );
         final faceState = _faceTracker.addFrame(
           fresh ? result.face : null,
           sampleTime,
         );
-        if (kDebugMode &&
-            (!fresh ||
-                const HeadOrientationAnalyzer().analyze(result.face) == null)) {
+        if (kDebugMode && (!fresh || !faceValid)) {
           _invalidFaceSamples++;
         }
         _faceStatus.value = faceState;
@@ -2443,7 +2545,12 @@ class _RehearsalScreenState extends State<RehearsalScreen> {
         );
       }
       if (!setup.monitorBodyLanguage) return;
-      final landmarks = result.landmarks;
+      final freshPose = isFreshVisualSample(
+        capturedAt: sampleTime,
+        receivedAt: receivedAt,
+        maximumAge: _postureTracker.thresholds.maximumSampleGap,
+      );
+      final landmarks = freshPose ? result.landmarks : null;
       final frameClassification = _postureTracker.analyzer
           .analyze(landmarks)
           .classification;
@@ -2451,7 +2558,18 @@ class _RehearsalScreenState extends State<RehearsalScreen> {
           frameClassification == PostureFrameClassification.invalid) {
         _invalidPoseSamples++;
       }
-      final status = _postureTracker.addFrame(landmarks, _postureClock.elapsed);
+      _visualCoverageDiagnostics.recordPose(
+        !freshPose
+            ? VisualSampleQuality.stale
+            : result.poseError || result.nativeBusy
+            ? VisualSampleQuality.nativeError
+            : landmarks == null
+            ? VisualSampleQuality.missing
+            : frameClassification == PostureFrameClassification.invalid
+            ? VisualSampleQuality.invalidLandmarks
+            : VisualSampleQuality.valid,
+      );
+      final status = _postureTracker.addFrame(landmarks, sampleTime);
       final label = switch (status) {
         PostureDisplayStatus.good => 'Good',
         PostureDisplayStatus.adjust => 'Adjust',
@@ -2469,17 +2587,17 @@ class _RehearsalScreenState extends State<RehearsalScreen> {
           : PostureWarningSignal.good;
       final warningUpdate = _postureWarningController.update(
         warningSignal,
-        _postureClock.elapsed,
+        sampleTime,
       );
       if (warningUpdate.changed) {
         _postureWarning.value = warningUpdate.warning;
       }
 
       final framing = _cameraFramingTracker.update(landmarks).state;
-      _framingSummary.addFrame(framing, _postureClock.elapsed);
+      _framingSummary.addFrame(framing, sampleTime);
       _framingWarning.value = _framingWarningController.update(
         framing,
-        _postureClock.elapsed,
+        sampleTime,
       );
       if (_cameraFramingStatus.value != framing) {
         _cameraFramingStatus.value = framing;
@@ -2487,9 +2605,10 @@ class _RehearsalScreenState extends State<RehearsalScreen> {
     } catch (_) {
       // A dropped/invalid frame is not bad posture. Keep the rehearsal alive
       // and let subsequent camera frames recover. Avoid frame-loop log spam.
-      if (mounted && generation == _postureGeneration) _interruptFaceAnalysis();
-      if (generation == _postureGeneration) {
-        _framingSummary.interrupt();
+      if (mounted && generation == _postureGeneration) {
+        _visualCoverageDiagnostics.transportFailures++;
+        _interruptFaceAnalysis();
+        _interruptPoseAnalysis();
       }
     } finally {
       if (generation == _postureGeneration) _postureFrameGate.complete();
@@ -2566,6 +2685,7 @@ class _RehearsalScreenState extends State<RehearsalScreen> {
         resumeRecording = true;
       }
       _postureClock.stop();
+      await _stopPostureAnalysis();
       if (!mounted) return;
       _microphoneLevel.value = 0;
       final confirm = await showDialog<bool>(
@@ -2789,6 +2909,7 @@ class _RehearsalScreenState extends State<RehearsalScreen> {
         'invalid pose $_invalidPoseSamples; invalid face $_invalidFaceSamples; '
         'skipped frames $_skippedVisualFrames; visual initialization ${_visualInitializationDelay?.inMilliseconds ?? -1}ms',
       );
+      debugPrint(_visualCoverageDiagnostics.summary());
     }
     if (mounted) setState(() => _transcribing = true);
     if (_cameraController?.value.isRecordingVideo == true) {
@@ -2825,7 +2946,17 @@ class _RehearsalScreenState extends State<RehearsalScreen> {
           'No internet connection was available for transcription.',
         );
       }
-      transcript = await _transcriptionService.transcribe(audioPath);
+      final recognized = SpeechTranscript.clean(
+        await _transcriptionService.transcribe(audioPath),
+      );
+      if (SpeakingPace.fromTranscript(recognized, actualDuration).totalWords ==
+          0) {
+        throw const TranscriptionException(
+          TranscriptionFailureType.emptyTranscript,
+          'No speech was detected in the rehearsal audio.',
+        );
+      }
+      transcript = recognized;
     } on AudioRecordingException catch (error) {
       transcriptionError = error.message;
     } on TranscriptionException catch (error) {
