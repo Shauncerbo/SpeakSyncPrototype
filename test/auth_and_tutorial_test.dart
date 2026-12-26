@@ -45,15 +45,23 @@ void main() {
     await tester.tap(find.byKey(const Key('tutorial_next')));
     await tester.pump(const Duration(milliseconds: 250));
     expect(find.text('Choose a speech type'), findsOneWidget);
+    expect(find.textContaining('require a reference script'), findsOneWidget);
+    expect(find.textContaining('Impromptu needs no script'), findsOneWidget);
     expect(find.text('2 of 4'), findsOneWidget);
 
     await tester.tap(find.byKey(const Key('tutorial_next')));
     await tester.pump(const Duration(milliseconds: 250));
     expect(find.text('Select monitoring'), findsOneWidget);
+    expect(find.textContaining('Live feedback is optional'), findsOneWidget);
+    expect(
+      find.textContaining('Internet is required to start'),
+      findsOneWidget,
+    );
 
     await tester.tap(find.byKey(const Key('tutorial_next')));
     await tester.pump(const Duration(milliseconds: 250));
     expect(find.text('Review your progress'), findsOneWidget);
+    expect(find.textContaining("I'm Ready"), findsOneWidget);
     expect(find.text('Finish'), findsOneWidget);
 
     await tester.tap(find.byKey(const Key('tutorial_next')));

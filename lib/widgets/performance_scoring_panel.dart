@@ -12,7 +12,7 @@ class ProvisionalScoringPanel extends StatelessWidget {
   Widget build(BuildContext context) {
     return Card(
       child: Padding(
-        padding: const EdgeInsets.all(16),
+        padding: UiStyle.cardPadding,
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
@@ -82,7 +82,7 @@ class ProvisionalScoringPanel extends StatelessWidget {
                     'Pace policy: ${summary.policyId}\nFiller policy: ${PerformanceScoringPolicy.fillerId}\nOverall policy: ${PerformanceScoringPolicy.overallId}',
                     style: const TextStyle(
                       color: Color(0xFF617085),
-                      fontSize: 11,
+                      fontSize: 12,
                     ),
                   ),
                 ),
@@ -137,10 +137,8 @@ class _ScoreExplanation extends StatelessWidget {
         available
             ? '${component.score!.toStringAsFixed(2)} / 100'
             : 'Not available',
-        style: TextStyle(
-          color: available ? accentTeal : const Color(0xFF526174),
-          fontSize: 12,
-          fontWeight: FontWeight.w900,
+        style: UiStyle.measurement.copyWith(
+          color: available ? accentTeal : mutedText,
         ),
       ),
     );

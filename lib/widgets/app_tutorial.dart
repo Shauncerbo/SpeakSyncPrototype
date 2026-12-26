@@ -7,25 +7,25 @@ const _tutorialSteps = <_TutorialStep>[
     icon: Icons.mic_rounded,
     title: 'Start a rehearsal',
     message:
-        'Tap Start Practice on Home. Complete Speech Details, Monitoring Preferences, and the Readiness Check before recording starts.',
+        'Tap Start Practice on Home. Complete Speech Details and Monitoring Preferences. Tap Continue after each step to reach Device Check.',
   ),
   _TutorialStep(
     icon: Icons.description_outlined,
     title: 'Choose a speech type',
     message:
-        'Prepared and Persuasive speeches can use a typed or uploaded reference script. Impromptu speech lets you rehearse without one.',
+        'Prepared and Persuasive speeches require a reference script. Type, paste or upload it. Impromptu needs no script.',
   ),
   _TutorialStep(
     icon: Icons.tune_rounded,
     title: 'Select monitoring',
     message:
-        'Choose speaking pace, filler words, posture, and estimated camera-facing monitoring. Live speech feedback is optional and requires internet.',
+        'Choose pace, filler words, posture and camera-facing orientation. Live feedback is optional. Internet is required to start and to transcribe your speech.',
   ),
   _TutorialStep(
     icon: Icons.insights_rounded,
     title: 'Review your progress',
     message:
-        'End the rehearsal to review measured results and coaching. Save the report, then open Rehearsals to revisit reports or Progress to view topic attempts.',
+        "Tap Continue to preview, then I'm Ready. After the countdown, rehearse and tap End Session. Tap Save to Progress. Find reports in Rehearsals and trends in Progress.",
   ),
 ];
 

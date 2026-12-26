@@ -1,10 +1,13 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 
 import 'auth_service.dart';
 import 'screens/email_verification_screen.dart';
 import 'state/app_state.dart';
 import 'widgets/auth_layout.dart';
 import 'core/app_theme.dart';
+import 'services/password_policy.dart';
+import 'widgets/privacy_policy_dialog.dart';
 
 class RegisterScreen extends StatefulWidget {
   const RegisterScreen({super.key});
@@ -24,6 +27,7 @@ class _RegisterScreenState extends State<RegisterScreen> {
 
   bool _isPasswordHidden = true;
   bool _isLoading = false;
+  bool _privacyAccepted = false;
 
   @override
   void dispose() {
@@ -65,7 +69,9 @@ class _RegisterScreenState extends State<RegisterScreen> {
         email: email,
         password: password,
         displayName: displayName,
+        privacyAccepted: _privacyAccepted,
       );
+      if (mounted) TextInput.finishAutofillContext(shouldSave: true);
 
       String? warning;
       try {
@@ -77,6 +83,7 @@ class _RegisterScreenState extends State<RegisterScreen> {
           middleName: middleName.isEmpty ? null : middleName,
           lastName: lastName,
         );
+        await appState.recordPrivacyAcceptance(user.uid, privacyPolicyVersion);
       } catch (_) {
         warning =
             'Your Firebase account was created, but the local profile could not be prepared. Retry after verifying your email.';
@@ -135,6 +142,7 @@ class _RegisterScreenState extends State<RegisterScreen> {
           const SizedBox(height: 20),
           AuthFormSurface(
             child: AutofillGroup(
+              onDisposeAction: AutofillContextAction.cancel,
               child: Form(
                 key: _formKey,
                 child: Column(
@@ -214,11 +222,13 @@ class _RegisterScreenState extends State<RegisterScreen> {
                       key: const Key('register_password'),
                       controller: _passwordController,
                       obscureText: _isPasswordHidden,
+                      onChanged: (_) => setState(() {}),
                       textInputAction: TextInputAction.next,
                       autofillHints: const [AutofillHints.newPassword],
                       decoration: InputDecoration(
                         labelText: 'Password',
-                        helperText: 'At least 6 characters',
+                        helperText:
+                            'At least ${PasswordPolicy.minimumLength} characters',
                         prefixIcon: const Icon(Icons.lock_outline),
                         suffixIcon: passwordVisibilityControl(
                           hidden: _isPasswordHidden,
@@ -227,15 +237,12 @@ class _RegisterScreenState extends State<RegisterScreen> {
                           ),
                         ),
                       ),
-                      validator: (value) {
-                        if (value == null || value.isEmpty) {
-                          return 'Please enter your password.';
-                        }
-                        if (value.length < 6) {
-                          return 'Password must be at least 6 characters.';
-                        }
-                        return null;
-                      },
+                      validator: (value) =>
+                          PasswordPolicy.registrationError(value ?? ''),
+                    ),
+                    const SizedBox(height: 8),
+                    _PasswordStrengthIndicator(
+                      password: _passwordController.text,
                     ),
                     const SizedBox(height: 14),
                     TextFormField(
@@ -255,7 +262,55 @@ class _RegisterScreenState extends State<RegisterScreen> {
                         return null;
                       },
                     ),
-                    const SizedBox(height: 20),
+                    const SizedBox(height: 12),
+                    Align(
+                      alignment: Alignment.centerLeft,
+                      child: TextButton(
+                        key: const Key('registration_privacy_policy'),
+                        onPressed: _isLoading
+                            ? null
+                            : () => showPrivacyPolicy(
+                                context,
+                                registration: true,
+                              ),
+                        child: const Text('Read Privacy Policy'),
+                      ),
+                    ),
+                    FormField<bool>(
+                      initialValue: false,
+                      validator: (accepted) => accepted == true
+                          ? null
+                          : 'Please accept the Privacy Policy before registering.',
+                      builder: (field) => Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          CheckboxListTile(
+                            key: const Key('accept_privacy_policy'),
+                            contentPadding: EdgeInsets.zero,
+                            controlAffinity: ListTileControlAffinity.leading,
+                            title: const Text(
+                              'I have read and accept the Privacy Policy.',
+                            ),
+                            value: field.value ?? false,
+                            onChanged: _isLoading
+                                ? null
+                                : (value) {
+                                    field.didChange(value ?? false);
+                                    _privacyAccepted = value ?? false;
+                                  },
+                          ),
+                          if (field.hasError)
+                            Text(
+                              field.errorText!,
+                              style: const TextStyle(
+                                color: errorRed,
+                                fontSize: 12,
+                              ),
+                            ),
+                        ],
+                      ),
+                    ),
+                    const SizedBox(height: 16),
                     AuthSubmitButton(
                       label: 'Create Account',
                       busy: _isLoading,
@@ -281,6 +336,54 @@ class _RegisterScreenState extends State<RegisterScreen> {
           ),
         ],
       ),
+    );
+  }
+}
+
+class _PasswordStrengthIndicator extends StatelessWidget {
+  const _PasswordStrengthIndicator({required this.password});
+  final String password;
+  @override
+  Widget build(BuildContext context) {
+    final strength = PasswordPolicy.strength(password);
+    final color = switch (strength) {
+      PasswordStrength.weak => errorRed,
+      PasswordStrength.fair => warningOrange,
+      PasswordStrength.strong => successGreen,
+    };
+    final label = switch (strength) {
+      PasswordStrength.weak => 'Weak',
+      PasswordStrength.fair => 'Fair',
+      PasswordStrength.strong => 'Strong',
+    };
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        if (password.isNotEmpty) ...[
+          Text(
+            'Estimated password strength: $label',
+            key: const Key('password_strength'),
+            style: TextStyle(
+              color: statusTextColor(color),
+              fontWeight: FontWeight.w700,
+              fontSize: 12,
+            ),
+          ),
+          const SizedBox(height: 5),
+          ExcludeSemantics(
+            child: LinearProgressIndicator(
+              value: (strength.index + 1) / PasswordStrength.values.length,
+              color: color,
+              backgroundColor: surfaceBorder,
+            ),
+          ),
+          const SizedBox(height: 6),
+        ],
+        const Text(
+          'Use a longer, unique password or passphrase. Mix letters, numbers and symbols, and avoid common passwords.',
+          style: TextStyle(color: mutedText, fontSize: 12, height: 1.35),
+        ),
+      ],
     );
   }
 }

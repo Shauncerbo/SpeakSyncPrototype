@@ -1,5 +1,7 @@
 import 'package:firebase_auth/firebase_auth.dart' as firebase_auth;
 import 'package:flutter/widgets.dart';
+import 'services/session_retention.dart';
+import 'services/password_policy.dart';
 
 class AuthUser {
   const AuthUser({
@@ -41,14 +43,21 @@ abstract class AuthService {
   Stream<AuthUser?> get authStateChanges;
   bool get isAvailable => true;
   String? get unavailableMessage => null;
+  bool get keepSignedIn => true;
+  Future<void> restoreSession() async {}
 
   Future<AuthUser> register({
     required String email,
     required String password,
     required String displayName,
+    required bool privacyAccepted,
   });
 
-  Future<AuthUser> signIn({required String email, required String password});
+  Future<AuthUser> signIn({
+    required String email,
+    required String password,
+    bool keepSignedIn = true,
+  });
 
   Future<AuthUser?> reloadCurrentUser();
   Future<void> sendEmailVerification();
@@ -67,10 +76,38 @@ abstract class AuthService {
 }
 
 class FirebaseAuthService extends AuthService {
-  FirebaseAuthService({firebase_auth.FirebaseAuth? firebaseAuth})
-    : _firebaseAuth = firebaseAuth ?? firebase_auth.FirebaseAuth.instance;
+  FirebaseAuthService({
+    firebase_auth.FirebaseAuth? firebaseAuth,
+    required this.sessionRetention,
+  }) : _firebaseAuth = firebaseAuth ?? firebase_auth.FirebaseAuth.instance;
 
   final firebase_auth.FirebaseAuth _firebaseAuth;
+  final SessionRetention sessionRetention;
+
+  @override
+  bool get keepSignedIn => sessionRetention.keepSignedIn;
+
+  @override
+  Future<void> restoreSession() async {
+    final restored = await _firebaseAuth.authStateChanges().first;
+    await sessionRetention.enforceStartup(
+      hasUser: restored != null,
+      signOut: signOut,
+    );
+  }
+
+  Future<void> _saveRetentionChoice(bool keepSignedIn) async {
+    try {
+      // Save before Firebase authenticates, so an app termination cannot
+      // restore an opted-out session with an older preference.
+      await sessionRetention.write(keepSignedIn);
+    } catch (_) {
+      throw const AuthFailure(
+        'session-preference-unavailable',
+        'Unable to save your sign-in preference. Check device storage and try again.',
+      );
+    }
+  }
 
   @override
   AuthUser? get currentUser => _mapUser(_firebaseAuth.currentUser);
@@ -84,7 +121,18 @@ class FirebaseAuthService extends AuthService {
     required String email,
     required String password,
     required String displayName,
+    required bool privacyAccepted,
   }) async {
+    final passwordError = PasswordPolicy.registrationError(password);
+    if (passwordError != null) {
+      throw AuthFailure('weak-password', passwordError);
+    }
+    if (!privacyAccepted) {
+      throw const AuthFailure(
+        'privacy-not-accepted',
+        'Please accept the Privacy Policy before registering.',
+      );
+    }
     try {
       final credential = await _firebaseAuth.createUserWithEmailAndPassword(
         email: email.trim(),
@@ -118,8 +166,10 @@ class FirebaseAuthService extends AuthService {
   Future<AuthUser> signIn({
     required String email,
     required String password,
+    bool keepSignedIn = true,
   }) async {
     try {
+      await _saveRetentionChoice(keepSignedIn);
       final credential = await _firebaseAuth.signInWithEmailAndPassword(
         email: email.trim(),
         password: password,
@@ -202,7 +252,7 @@ class FirebaseAuthService extends AuthService {
       'email-already-in-use' =>
         'An account already exists for that email address.',
       'weak-password' =>
-        'Choose a stronger password with at least 6 characters.',
+        'Choose a password meeting the configured requirements, with at least ${PasswordPolicy.minimumLength} characters.',
       'user-disabled' =>
         'This account has been disabled. Contact the project administrator.',
       'user-not-found' ||
@@ -250,12 +300,14 @@ class UnavailableAuthService extends AuthService {
     required String email,
     required String password,
     required String displayName,
+    required bool privacyAccepted,
   }) async => _unavailable();
 
   @override
   Future<AuthUser> signIn({
     required String email,
     required String password,
+    bool keepSignedIn = true,
   }) async => _unavailable();
 
   @override

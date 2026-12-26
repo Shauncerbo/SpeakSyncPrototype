@@ -24,7 +24,7 @@ class RehearsalActivityPanel extends StatelessWidget {
     children: [
       Card(
         child: Padding(
-          padding: const EdgeInsets.all(14),
+          padding: UiStyle.cardPadding,
           child: Column(
             children: [
               ResponsiveCardGrid(
@@ -65,15 +65,15 @@ class RehearsalActivityPanel extends StatelessWidget {
                 ],
               ),
               const SizedBox(height: 8),
-              const Text(
+              Text(
                 'Completed, locally saved student rehearsals only.',
-                style: TextStyle(color: mutedText, fontSize: 12),
+                style: UiStyle.caption,
               ),
               if (activity.durationCount < activity.completedCount) ...[
                 const SizedBox(height: 8),
                 Text(
                   'Duration is available for ${activity.durationCount} of ${activity.completedCount} rehearsals.',
-                  style: const TextStyle(color: mutedText, fontSize: 12),
+                  style: UiStyle.caption,
                 ),
               ],
             ],
@@ -85,12 +85,12 @@ class RehearsalActivityPanel extends StatelessWidget {
       const SizedBox(height: 10),
       Card(
         child: Padding(
-          padding: const EdgeInsets.all(16),
+          padding: UiStyle.cardPadding,
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               if (activity.completedCount == 0) ...[
-                const Text(
+                Text(
                   'Save a completed rehearsal to see your practice distribution.',
                   style: TextStyle(color: mutedText),
                 ),
@@ -98,7 +98,7 @@ class RehearsalActivityPanel extends StatelessWidget {
               ],
               for (final (index, type)
                   in RehearsalActivity.speechTypes.indexed) ...[
-                if (index > 0) const SizedBox(height: 12),
+                if (index > 0) UiStyle.headingGap,
                 _DistributionBar(
                   label: type,
                   count: activity.countsBySpeechType[type]!,
@@ -111,7 +111,7 @@ class RehearsalActivityPanel extends StatelessWidget {
                 ),
               ],
               if (activity.otherCount > 0) ...[
-                const SizedBox(height: 12),
+                UiStyle.headingGap,
                 _DistributionBar(
                   label: 'Other saved speech types',
                   count: activity.otherCount,
@@ -141,7 +141,7 @@ class _ActivityMetric extends StatelessWidget {
   Widget build(BuildContext context) => Container(
     padding: const EdgeInsets.all(10),
     decoration: BoxDecoration(
-      color: pageBackground,
+      color: Theme.of(context).scaffoldBackgroundColor,
       borderRadius: BorderRadius.circular(12),
     ),
     child: Column(
@@ -149,16 +149,9 @@ class _ActivityMetric extends StatelessWidget {
       children: [
         Icon(icon, size: 20, color: primaryBlue),
         const SizedBox(height: 6),
-        Text(
-          value,
-          style: const TextStyle(
-            color: navy,
-            fontSize: 18,
-            fontWeight: FontWeight.w800,
-          ),
-        ),
+        Text(value, style: UiStyle.measurement.copyWith(fontSize: 18)),
         const SizedBox(height: 3),
-        Text(label, style: const TextStyle(color: mutedText, fontSize: 12)),
+        Text(label, style: UiStyle.caption),
       ],
     ),
   );
@@ -187,17 +180,14 @@ class _DistributionBar extends StatelessWidget {
             Expanded(
               child: Text(
                 label,
-                style: const TextStyle(
-                  color: navy,
-                  fontWeight: FontWeight.w700,
-                ),
+                style: TextStyle(color: navy, fontWeight: FontWeight.w700),
               ),
             ),
             const SizedBox(width: 8),
             Text(
               '$count',
               key: ValueKey('distribution_$label'),
-              style: const TextStyle(color: navy, fontWeight: FontWeight.w800),
+              style: TextStyle(color: navy, fontWeight: FontWeight.w800),
             ),
           ],
         ),

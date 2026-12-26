@@ -57,6 +57,7 @@ class SpeakSyncApp extends StatelessWidget {
             title: 'SpeakSync',
             debugShowCheckedModeBanner: false,
             theme: buildAppTheme(),
+            themeMode: ThemeMode.light,
             builder: (context, child) => AnnotatedRegion(
               value: lightSystemBars,
               child: ConnectionNotice(

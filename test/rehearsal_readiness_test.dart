@@ -1,12 +1,17 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:permission_handler/permission_handler.dart';
 import 'package:speaksync_prototype/app.dart';
+import 'package:speaksync_prototype/core/app_theme.dart';
 import 'package:speaksync_prototype/models/practice_settings.dart';
 import 'package:speaksync_prototype/screens/practice_flow.dart';
+import 'package:speaksync_prototype/services/camera_framing.dart';
+import 'package:speaksync_prototype/services/posture_warning_controller.dart';
+import 'package:speaksync_prototype/widgets/live_feedback_overlay.dart';
 import 'package:speaksync_prototype/services/internet_connectivity_service.dart';
 import 'package:speaksync_prototype/services/rehearsal_audio_recorder.dart';
 import 'package:speaksync_prototype/services/screen_awake_service.dart';
@@ -28,6 +33,7 @@ class _Recorder implements RehearsalAudioRecorder {
   bool disposed = false;
   bool started = false;
   Completer<void>? startGate;
+  Completer<void>? stopGate;
   Object? startError;
   int pauses = 0;
   int resumes = 0;
@@ -60,6 +66,7 @@ class _Recorder implements RehearsalAudioRecorder {
   @override
   Future<String?> stop() async {
     stops++;
+    await stopGate?.future;
     started = false;
     return null;
   }
@@ -75,6 +82,9 @@ class _Recorder implements RehearsalAudioRecorder {
     cancellations++;
     started = false;
   }
+
+  @override
+  Future<void> discard() async => cancel();
 
   @override
   Future<void> dispose() async {
@@ -194,6 +204,9 @@ void main() {
   Future<AppState> preview(
     WidgetTester tester,
     _Recorder recorder, {
+    Size size = const Size(430, 932),
+    double textScale = 1,
+    EdgeInsets insets = EdgeInsets.zero,
     _Noise? noise,
     bool liveFeedback = true,
     bool monitorFillers = true,
@@ -203,7 +216,7 @@ void main() {
     _ScreenAwake? screenAwake,
   }) async {
     tester.view.devicePixelRatio = 1;
-    tester.view.physicalSize = const Size(430, 932);
+    tester.view.physicalSize = size;
     addTearDown(tester.view.reset);
     final state = AppState();
     state.setCurrentSetup(
@@ -223,12 +236,24 @@ void main() {
       AppStateScope(
         notifier: state,
         child: MaterialApp(
+          theme: buildAppTheme(),
+          themeMode: ThemeMode.light,
           builder: (context, child) => AppTimingScope(
             splashDuration: Duration.zero,
             analysisDuration: const Duration(seconds: 10),
             deviceCheckDuration: Duration.zero,
             internetConnectivity: _Online(),
-            child: child!,
+            child: AnnotatedRegion<SystemUiOverlayStyle>(
+              value: lightSystemBars,
+              child: MediaQuery(
+                data: MediaQuery.of(context).copyWith(
+                  textScaler: TextScaler.linear(textScale),
+                  padding: insets,
+                  viewPadding: insets,
+                ),
+                child: child!,
+              ),
+            ),
           ),
           home: Builder(
             builder: (context) => Scaffold(
@@ -266,6 +291,59 @@ void main() {
     await tester.tap(find.text('Open preview'));
     await tester.pumpAndSettle();
     return state;
+  }
+
+  for (final brightness in Brightness.values) {
+    testWidgets(
+      'camera route owns both system bars and restores them on $brightness',
+      (tester) async {
+        tester.binding.platformDispatcher.platformBrightnessTestValue =
+            brightness;
+        addTearDown(
+          tester.binding.platformDispatcher.clearPlatformBrightnessTestValue,
+        );
+        await preview(tester, _Recorder(), liveFeedback: false);
+        void verifyBars(SystemUiOverlayStyle expected) {
+          final view = tester.binding.renderViews.single;
+          final size = tester.view.physicalSize;
+          final layer = view.debugLayer!;
+          expect(
+            layer
+                .find<SystemUiOverlayStyle>(Offset(size.width / 2, 1))
+                ?.statusBarIconBrightness,
+            expected.statusBarIconBrightness,
+          );
+          expect(
+            layer
+                .find<SystemUiOverlayStyle>(
+                  Offset(size.width / 2, size.height - 1),
+                )
+                ?.systemNavigationBarIconBrightness,
+            expected.systemNavigationBarIconBrightness,
+          );
+        }
+
+        verifyBars(darkSystemBars);
+        await tester.binding.handlePopRoute();
+        await tester.pumpAndSettle();
+        expect(find.text('Open preview'), findsOneWidget);
+        verifyBars(lightSystemBars);
+        await tester.tap(find.text('Open preview'));
+        await tester.pumpAndSettle();
+        await tester.ensureVisible(find.byKey(const Key('ready_rehearsal')));
+        await tester.tap(find.byKey(const Key('ready_rehearsal')));
+        await tester.pump();
+        expect(find.byKey(const Key('readiness_countdown')), findsOneWidget);
+        verifyBars(darkSystemBars);
+        await tester.pump(const Duration(seconds: 3));
+        await tester.pump();
+        await tester.pump();
+        expect(find.byKey(const Key('rehearsal_timer')), findsOneWidget);
+        verifyBars(darkSystemBars);
+        await tester.pumpWidget(const SizedBox());
+        await tester.pump();
+      },
+    );
   }
 
   testWidgets(
@@ -331,9 +409,32 @@ void main() {
       await tester.pump();
       await tester.ensureVisible(find.byKey(const Key('toggle_microphone')));
       await tester.tap(find.byKey(const Key('toggle_microphone')));
-      await tester.pump();
+      await tester.pumpAndSettle();
+      expect(find.text('Mute microphone?'), findsOneWidget);
+      expect(recorder.pauses, 0);
+      await tester.tap(find.text('Keep recording'));
+      await tester.pumpAndSettle();
+      expect(recorder.pauses, 0);
+      expect(
+        find.byKey(const Key('recording_incomplete_status')),
+        findsNothing,
+      );
+      await tester.tap(find.byKey(const Key('toggle_microphone')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('confirm_mute')));
+      await tester.pumpAndSettle();
+      expect(recorder.pauses, 1);
       await tester.tap(find.byKey(const Key('toggle_microphone')));
       await tester.pump();
+      expect(recorder.resumes, 1);
+      expect(
+        find.byKey(const Key('recording_incomplete_status')),
+        findsOneWidget,
+      );
+      expect(
+        find.textContaining('Restart for a complete recording'),
+        findsOneWidget,
+      );
       await tester.ensureVisible(find.byKey(const Key('end_session')));
       await tester.tap(find.byKey(const Key('end_session')));
       await tester.pumpAndSettle();
@@ -342,6 +443,22 @@ void main() {
       await tester.pump();
       expect(state.currentReport?.speechAudioIncomplete, isTrue);
       expect(state.currentReport?.provisionalOverallScore, isNull);
+      await tester.pump(const Duration(seconds: 11));
+      await tester.pumpAndSettle();
+      expect(find.text('Performance Report'), findsOneWidget);
+      expect(
+        find.byKey(const Key('report_transcription_error')),
+        findsOneWidget,
+      );
+      expect(
+        find.textContaining('No rehearsal audio was recorded.'),
+        findsOneWidget,
+      );
+      expect(
+        find.textContaining('before starting a new rehearsal'),
+        findsOneWidget,
+      );
+      expect(find.textContaining('Retry audio'), findsNothing);
       await tester.pumpWidget(const SizedBox());
       await tester.pump();
     },
@@ -361,10 +478,29 @@ void main() {
     tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.hidden);
     tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.paused);
     await tester.pump();
+    final notice = find.semantics.byLabel(
+      RegExp('Recording Incomplete.*Restart'),
+    );
+    expect(notice, findsNothing);
     tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.hidden);
     tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
     tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
     await tester.pump();
+    expect(notice, findsOneWidget);
+    expect(
+      find.byKey(const Key('recording_incomplete_status')),
+      findsOneWidget,
+    );
+    expect(
+      tester
+          .getSemantics(
+            find.bySemanticsLabel(RegExp('Recording Incomplete.*Restart')),
+          )
+          .getSemanticsData()
+          .flagsCollection
+          .isLiveRegion,
+      isTrue,
+    );
     await tester.ensureVisible(find.byKey(const Key('end_session')));
     await tester.tap(find.byKey(const Key('end_session')));
     await tester.pumpAndSettle();
@@ -725,6 +861,284 @@ void main() {
     await tester.pump();
   }
 
+  testWidgets('countdown confines focus and Cancel restores the ready button', (
+    tester,
+  ) async {
+    final recorder = _Recorder();
+    await preview(tester, recorder);
+    final ready = find.byKey(const Key('ready_rehearsal'));
+    await tester.ensureVisible(ready);
+    await tester.tap(ready);
+    await tester.pump();
+    await tester.pump();
+    final cancel = find.byKey(const Key('cancel_countdown'));
+    expect(cancel.hitTestable(), findsOneWidget);
+    expect(
+      tester.widget<TextButton>(cancel).focusNode!.hasPrimaryFocus,
+      isTrue,
+    );
+    expect(find.semantics.byLabel('Back to device check'), findsNothing);
+    expect(
+      find.byKey(const Key('leave_readiness')).hitTestable(),
+      findsNothing,
+    );
+    await tester.sendKeyEvent(LogicalKeyboardKey.tab);
+    await tester.pump();
+    expect(
+      tester.widget<TextButton>(cancel).focusNode!.hasPrimaryFocus,
+      isTrue,
+    );
+    await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+    await tester.pumpAndSettle();
+    expect(cancel, findsNothing);
+    expect(
+      tester.widget<FilledButton>(ready).focusNode!.hasPrimaryFocus,
+      isTrue,
+    );
+    expect(recorder.starts, 0);
+    await tester.pumpWidget(const SizedBox());
+    await tester.pump();
+  });
+
+  testWidgets(
+    'processing isolates controls and exposes a live status until navigation',
+    (tester) async {
+      final recorder = _Recorder()..stopGate = Completer<void>();
+      final state = await preview(tester, recorder, liveFeedback: false);
+      await startRehearsal(tester);
+      await tester.tap(find.byKey(const Key('end_session')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('confirm_end_session')));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 400));
+      await tester.pump();
+      expect(find.byKey(const Key('transcribing_rehearsal')), findsOneWidget);
+      expect(
+        tester
+            .getSemantics(find.text('Transcribing rehearsal...'))
+            .getSemanticsData()
+            .flagsCollection
+            .isLiveRegion,
+        isTrue,
+      );
+      expect(find.semantics.byLabel('Restart'), findsNothing);
+      expect(find.semantics.byLabel('End Session'), findsNothing);
+      expect(
+        find.byKey(const Key('toggle_camera')).hitTestable(),
+        findsNothing,
+      );
+      expect(find.byKey(const Key('end_session')).hitTestable(), findsNothing);
+      await tester.sendKeyEvent(LogicalKeyboardKey.tab);
+      await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+      await tester.pump();
+      expect(find.byKey(const Key('confirm_restart_session')), findsNothing);
+      expect(recorder.stops, 1);
+      recorder.stopGate!.complete();
+      await tester.pump();
+      await tester.pump();
+      expect(state.currentReport, isNotNull);
+      await tester.pump(const Duration(milliseconds: 600));
+      await tester.pump();
+      expect(find.byKey(const Key('transcribing_rehearsal')), findsNothing);
+      await tester.pumpWidget(const SizedBox());
+      await tester.pump();
+    },
+  );
+
+  for (final size in [const Size(320, 568), const Size(568, 320)]) {
+    for (final coaching in [false, true]) {
+      testWidgets(
+        'live accessibility $size with 2x text, interruption and coaching $coaching',
+        (tester) async {
+          final recorder = _Recorder();
+          await preview(
+            tester,
+            recorder,
+            liveFeedback: coaching,
+            size: size,
+            textScale: 2,
+            insets: size.width > size.height
+                ? const EdgeInsets.fromLTRB(24, 0, 12, 16)
+                : const EdgeInsets.fromLTRB(0, 24, 0, 16),
+          );
+          await tester.ensureVisible(find.byKey(const Key('ready_rehearsal')));
+          await tester.tap(find.byKey(const Key('ready_rehearsal')));
+          await tester.pump();
+          await tester.pump();
+          expect(
+            find.byKey(const Key('cancel_countdown')).hitTestable(),
+            findsOneWidget,
+          );
+          await tester.pump(const Duration(seconds: 3));
+          await tester.pump();
+          await tester.pump();
+          final mic = find.byKey(const Key('toggle_microphone'));
+          expect(mic.hitTestable(), findsOneWidget);
+          expect(
+            find.bySemanticsLabel(RegExp('Recording Incomplete')),
+            findsNothing,
+          );
+          await tester.tap(mic);
+          await tester.pumpAndSettle();
+          await tester.tap(find.byKey(const Key('confirm_mute')));
+          await tester.pumpAndSettle();
+          final status = find.bySemanticsLabel(
+            RegExp('Recording Incomplete.*Restart'),
+          );
+          expect(status, findsOneWidget);
+          final node = tester.getSemantics(status);
+          expect(node.getSemanticsData().flagsCollection.isLiveRegion, isTrue);
+          final bounds = tester.getRect(
+            find.byKey(const Key('recording_incomplete_status')),
+          );
+          expect(bounds.top, greaterThan(0));
+          expect(bounds.bottom, lessThan(tester.getTopLeft(mic).dy));
+          expect(
+            bounds.bottom,
+            lessThan(
+              tester.getTopLeft(find.byKey(const Key('end_session'))).dy,
+            ),
+          );
+          // Exercise the screen's existing listenables, not the camera or detectors.
+          final feedback = tester.widget<LiveFeedbackOverlay>(
+            find.byType(LiveFeedbackOverlay),
+          );
+          final face = feedback.faceWarning as ValueNotifier<bool>;
+          final posture =
+              feedback.postureWarning as ValueNotifier<PostureWarningType?>;
+          final framing =
+              feedback.framingWarning as ValueNotifier<CameraFramingState?>;
+          for (final value in [true, false, true]) {
+            face.value = value;
+            posture.value = PostureWarningType.adjustPosture;
+            framing.value = CameraFramingState.tooClose;
+            await tester.pump(const Duration(seconds: 1));
+            expect(tester.getSemantics(status).id, node.id);
+            expect(status, findsOneWidget);
+          }
+          expect(
+            find.semantics.byLabel(RegExp('Please face the camera')),
+            coaching ? findsOneWidget : findsNothing,
+          );
+          expect(
+            find.semantics.byLabel(RegExp('Adjust your posture')),
+            coaching ? findsOneWidget : findsNothing,
+          );
+          for (final key in [
+            'toggle_microphone',
+            'toggle_camera',
+            'restart_session',
+            'end_session',
+          ]) {
+            expect(find.byKey(Key(key)).hitTestable(), findsOneWidget);
+          }
+          await tester.tap(mic);
+          await tester.pumpAndSettle();
+          expect(tester.getSemantics(status).id, node.id);
+          await tester.tap(find.byKey(const Key('end_session')));
+          await tester.pumpAndSettle();
+          expect(
+            find.byKey(const Key('confirm_end_session')).hitTestable(),
+            findsOneWidget,
+          );
+          await tester.binding.handlePopRoute();
+          await tester.pumpAndSettle();
+          await tester.tap(find.byKey(const Key('restart_session')));
+          await tester.pumpAndSettle();
+          await tester.tap(find.byKey(const Key('confirm_restart_session')));
+          await tester.pumpAndSettle();
+          expect(status, findsNothing);
+          await tester.pumpWidget(const SizedBox());
+          await tester.pump();
+        },
+      );
+    }
+  }
+
+  testWidgets('time limit closes an unanswered mute prompt without muting', (
+    tester,
+  ) async {
+    final recorder = _Recorder();
+    final state = await preview(tester, recorder, liveFeedback: false);
+    await startRehearsal(tester);
+    await tester.tap(find.byKey(const Key('toggle_microphone')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('confirm_mute')), findsOneWidget);
+    await tester.pump(const Duration(minutes: 1));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('confirm_mute')), findsNothing);
+    expect(recorder.pauses, 0);
+    expect(recorder.stops, 1);
+    expect(state.currentReport?.speechAudioIncomplete, isFalse);
+    await tester.pumpWidget(const SizedBox());
+    await tester.pump();
+  });
+
+  test(
+    'transcription guidance preserves the cause without offering audio retry',
+    () {
+      for (final (type, hint) in [
+        (TranscriptionFailureType.noInternet, 'internet'),
+        (TranscriptionFailureType.emptyTranscript, 'microphone'),
+        (TranscriptionFailureType.missingApiKey, 'teacher'),
+        (TranscriptionFailureType.missingAudio, 'microphone'),
+        (TranscriptionFailureType.timeout, 'connection'),
+        (TranscriptionFailureType.apiFailure, 'service'),
+        (TranscriptionFailureType.invalidResponse, 'service'),
+      ]) {
+        final message = transcriptionRecoveryMessage(
+          TranscriptionException(type, 'Specific cause: ${type.name}.'),
+        );
+        expect(message, startsWith('Specific cause: ${type.name}.'));
+        expect(message.toLowerCase(), contains(hint));
+        expect(message, contains('new rehearsal'));
+        expect(message.toLowerCase(), isNot(contains('retry audio')));
+      }
+    },
+  );
+
+  test('upload size failures recommend a shorter new attempt, not waiting', () {
+    final message = transcriptionRecoveryMessage(
+      const TranscriptionException(
+        TranscriptionFailureType.apiFailure,
+        'The rehearsal audio exceeds the app upload limit.',
+      ),
+    );
+    expect(message, contains('upload limit'));
+    expect(message, contains('shorter target duration'));
+  });
+
+  testWidgets(
+    'restarting after a confirmed mute clears the incomplete status',
+    (tester) async {
+      final recorder = _Recorder();
+      await preview(tester, recorder, liveFeedback: false);
+      await startRehearsal(tester);
+      await tester.tap(find.byKey(const Key('toggle_microphone')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('confirm_mute')));
+      await tester.pumpAndSettle();
+      expect(
+        find.byKey(const Key('recording_incomplete_status')),
+        findsOneWidget,
+      );
+      await tester.tap(find.byKey(const Key('restart_session')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('confirm_restart_session')));
+      await tester.pumpAndSettle();
+      for (var i = 0; i < 30 && recorder.starts < 2; i++) {
+        await tester.pump(const Duration(milliseconds: 100));
+      }
+      expect(recorder.starts, 2);
+      expect(
+        find.byKey(const Key('recording_incomplete_status')),
+        findsNothing,
+      );
+      await tester.pumpWidget(const SizedBox());
+      await tester.pump();
+    },
+  );
+
   for (final error in [
     const AudioRecordingException('Microphone permission is required'),
     StateError('Recorder unavailable'),
@@ -861,6 +1275,8 @@ void main() {
       result = 'Good morning, kuan, everyone.';
       recorder.liveAudio.add(Uint8List.fromList([1, 0, 2, 0]));
       await tester.pump();
+      // Allow the async test transcriber to deliver its recovery result.
+      await tester.pump();
       expect(find.text('Pace: Slow'), findsOneWidget);
       await tester.pumpWidget(const SizedBox());
       await tester.pump();
@@ -883,7 +1299,9 @@ void main() {
       expect(find.text('Pace: Slow'), findsOneWidget);
       await tester.ensureVisible(find.byKey(const Key('toggle_microphone')));
       await tester.tap(find.byKey(const Key('toggle_microphone')));
-      await tester.pump();
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('confirm_mute')));
+      await tester.pumpAndSettle();
       expect(recorder.pauses, 1);
       expect(find.text('Pace: Slow'), findsNothing);
       expect(find.text('Filler detected: kuan'), findsNothing);

@@ -130,7 +130,7 @@ class AppLoadingIndicator extends StatelessWidget {
             dimension: 30,
             child: CircularProgressIndicator(strokeWidth: 3),
           ),
-        const SizedBox(height: 12),
+        UiStyle.headingGap,
         Text(
           label,
           textAlign: TextAlign.center,
@@ -196,13 +196,7 @@ class SectionHeader extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final heading = Text(
-      title,
-      style: Theme.of(context).textTheme.titleLarge?.copyWith(
-        fontWeight: FontWeight.w800,
-        color: navy,
-      ),
-    );
+    final heading = Text(title, style: UiStyle.sectionHeading);
     return LayoutBuilder(
       builder: (context, constraints) {
         if (trailing != null &&
@@ -221,10 +215,7 @@ class SectionHeader extends StatelessWidget {
             Expanded(
               child: Text(
                 title,
-                style: Theme.of(context).textTheme.titleLarge?.copyWith(
-                  fontWeight: FontWeight.w800,
-                  color: navy,
-                ),
+                style: UiStyle.measurement.copyWith(fontSize: 20),
               ),
             ),
             if (trailing case final Widget trailing) trailing,
@@ -253,12 +244,13 @@ class MetricCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final accent = color;
     return Card(
       child: InkWell(
         onTap: onTap,
         borderRadius: BorderRadius.circular(20),
         child: Padding(
-          padding: const EdgeInsets.all(16),
+          padding: UiStyle.cardPadding,
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
@@ -267,10 +259,10 @@ class MetricCard extends StatelessWidget {
                   Container(
                     padding: const EdgeInsets.all(9),
                     decoration: BoxDecoration(
-                      color: color.withValues(alpha: .1),
+                      color: accent.withValues(alpha: .1),
                       borderRadius: BorderRadius.circular(12),
                     ),
-                    child: Icon(icon, color: color, size: 22),
+                    child: Icon(icon, color: accent, size: 22),
                   ),
                   const Spacer(),
                   if (onTap != null)
@@ -294,7 +286,7 @@ class MetricCard extends StatelessWidget {
                 ),
               ),
               const SizedBox(height: 3),
-              Text(label, style: const TextStyle(color: Color(0xFF617085))),
+              Text(label, style: TextStyle(color: mutedText)),
             ],
           ),
         ),
@@ -319,17 +311,18 @@ class InfoBanner extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final accent = color;
     return Container(
-      padding: const EdgeInsets.all(16),
+      padding: UiStyle.cardPadding,
       decoration: BoxDecoration(
-        color: color.withValues(alpha: .08),
+        color: accent.withValues(alpha: .08),
         borderRadius: BorderRadius.circular(18),
-        border: Border.all(color: color.withValues(alpha: .18)),
+        border: Border.all(color: accent.withValues(alpha: .18)),
       ),
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Icon(icon, color: color),
+          Icon(icon, color: accent),
           const SizedBox(width: 12),
           Expanded(
             child: Column(
@@ -385,7 +378,7 @@ class ScriptComparisonSummary extends StatelessWidget {
               : 'Compared with $documentName.',
           style: const TextStyle(color: Color(0xFF617085), fontSize: 13),
         ),
-        const SizedBox(height: 12),
+        UiStyle.headingGap,
         const InfoBanner(
           icon: Icons.rule_rounded,
           title: 'Script adherence only',
@@ -393,7 +386,7 @@ class ScriptComparisonSummary extends StatelessWidget {
               'This compares wording, not content quality. Transcription may miss words or fillers. Coverage does not affect your overall score.',
           color: accentTeal,
         ),
-        const SizedBox(height: 12),
+        UiStyle.headingGap,
         if (!result.isAvailable)
           InfoBanner(
             icon: Icons.info_outline_rounded,
@@ -404,7 +397,7 @@ class ScriptComparisonSummary extends StatelessWidget {
         else ...[
           Card(
             child: Padding(
-              padding: const EdgeInsets.all(16),
+              padding: UiStyle.cardPadding,
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
@@ -485,7 +478,7 @@ class _ScriptDifferenceGroup extends StatelessWidget {
     return Card(
       margin: EdgeInsets.zero,
       child: Padding(
-        padding: const EdgeInsets.all(16),
+        padding: UiStyle.cardPadding,
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
@@ -629,7 +622,7 @@ class StatusCard extends StatelessWidget {
             MediaQuery.textScalerOf(context).scale(14) > 17) {
           return Card(
             child: Padding(
-              padding: const EdgeInsets.all(16),
+              padding: UiStyle.cardPadding,
               child: Row(
                 children: [
                   avatar,

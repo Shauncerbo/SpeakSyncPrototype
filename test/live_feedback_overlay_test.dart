@@ -381,6 +381,28 @@ void main() {
   });
 
   testWidgets(
+    'short enlarged preview puts a system failure ahead of coaching',
+    (tester) async {
+      feedback.face.value = true;
+      feedback.posture.value = PostureWarningType.adjustPosture;
+      feedback.framing.value = CameraFramingState.tooClose;
+      await _mount(
+        tester,
+        feedback.widget(
+          system: 'Recording failed',
+          temporary: 'Filler detected: kuan',
+        ),
+        size: const Size(288, 162),
+        textScale: 2,
+      );
+      expect(find.text('Recording failed'), findsOneWidget);
+      expect(find.byKey(const Key('system_rehearsal_alert')), findsOneWidget);
+      expect(find.byType(SingleChildScrollView), findsNothing);
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets(
     'removing a temporary speech event does not remove visual warnings',
     (tester) async {
       feedback.face.value = true;
@@ -424,15 +446,17 @@ void main() {
           overlay.bottom,
           lessThan(tester.getRect(find.byKey(const Key('control'))).top),
         );
-        // Short previews remain usable: scroll to every card instead of clipping.
+        // Coaching is condensed when necessary, never hidden behind scrolling.
         final scroll = find.descendant(
           of: find.byKey(const Key('live_feedback_overlay')),
           matching: find.byType(SingleChildScrollView),
         );
-        await tester.drag(scroll, const Offset(0, -400));
-        await tester.pump();
+        expect(scroll, findsNothing);
         expect(
-          find.text('Filler detected: kuan').hitTestable(),
+          find.descendant(
+            of: find.byKey(const Key('live_feedback_overlay')),
+            matching: find.textContaining(RegExp('Move farther|Step back')),
+          ),
           findsOneWidget,
         );
         await tester.tap(find.byKey(const Key('control')));

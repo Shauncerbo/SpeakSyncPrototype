@@ -13,10 +13,12 @@ import '../widgets/coaching_tips_panel.dart';
 import '../widgets/rehearsal_report_widgets.dart';
 import '../widgets/topic_progress_analytics.dart';
 import '../widgets/rehearsal_activity_panel.dart';
+import '../widgets/combined_performance_trend.dart';
 import 'practice_flow.dart';
 
 class ProgressScreen extends StatefulWidget {
-  const ProgressScreen({super.key});
+  const ProgressScreen({super.key, this.initialTopicKey});
+  final String? initialTopicKey;
 
   @override
   State<ProgressScreen> createState() => _ProgressScreenState();
@@ -40,6 +42,8 @@ class _ProgressScreenState extends State<ProgressScreen> {
     );
     final selection = _selectedOwner == state.activeUserId
         ? _selectedTopicKey
+        : _selectedOwner == null
+        ? widget.initialTopicKey
         : null;
     final group = groups.isEmpty
         ? null
@@ -49,116 +53,125 @@ class _ProgressScreenState extends State<ProgressScreen> {
           );
     final latest = group?.latestAttempt;
 
-    return SafeArea(
-      child: CustomScrollView(
-        key: const PageStorageKey('progress_dashboard_scroll'),
-        slivers: [
-          SliverToBoxAdapter(
-            child: PageFrame(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  const SpeakSyncLogo(size: 40),
-                  const SizedBox(height: 24),
-                  Text(
-                    'Your progress',
-                    style: Theme.of(context).textTheme.headlineMedium,
-                  ),
-                  const SizedBox(height: 6),
-                  const Text(
-                    'See how your practice is changing over time.',
-                    style: TextStyle(color: mutedText),
-                  ),
-                  const SizedBox(height: 24),
-                  const SectionHeader('Practice activity'),
-                  const SizedBox(height: 12),
-                  RehearsalActivityPanel(activity: activity),
-                  const SizedBox(height: 24),
-                  const SectionHeader('Topic progress'),
-                  const SizedBox(height: 6),
-                  const Text(
-                    'Compare attempts of the same speech topic and type.',
-                    style: TextStyle(color: mutedText, fontSize: 13),
-                  ),
-                  const SizedBox(height: 12),
-                  if (group == null)
-                    const InfoBanner(
-                      icon: Icons.topic_outlined,
-                      title: 'No practiced topics yet',
-                      message:
-                          'Save your first rehearsal to start tracking topic-based progress.',
-                    )
-                  else ...[
-                    InputDecorator(
-                      decoration: const InputDecoration(
-                        labelText: 'Speech topic',
-                        prefixIcon: Icon(Icons.topic_outlined),
+    return ColoredBox(
+      color: Theme.of(context).scaffoldBackgroundColor,
+      child: SafeArea(
+        child: CustomScrollView(
+          key: const PageStorageKey('progress_dashboard_scroll'),
+          slivers: [
+            SliverToBoxAdapter(
+              child: PageFrame(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    const SpeakSyncLogo(size: 40),
+                    UiStyle.sectionGap,
+                    Text(
+                      'Your progress',
+                      style: Theme.of(context).textTheme.headlineMedium,
+                    ),
+                    const SizedBox(height: 6),
+                    Text(
+                      'See how your practice is changing over time.',
+                      style: TextStyle(color: mutedText),
+                    ),
+                    UiStyle.sectionGap,
+                    const SectionHeader('Practice activity'),
+                    UiStyle.headingGap,
+                    RehearsalActivityPanel(activity: activity),
+                    UiStyle.sectionGap,
+                    const SectionHeader('Topic progress'),
+                    const SizedBox(height: 6),
+                    Text(
+                      'Compare attempts of the same speech topic and type.',
+                      style: TextStyle(color: mutedText, fontSize: 13),
+                    ),
+                    UiStyle.headingGap,
+                    if (group == null) ...[
+                      const InfoBanner(
+                        icon: Icons.topic_outlined,
+                        title: 'No practiced topics yet',
+                        message:
+                            'Save your first rehearsal to start tracking topic-based progress.',
                       ),
-                      child: DropdownButtonHideUnderline(
-                        child: DropdownButton<String>(
-                          key: const Key('progress_topic_selector'),
-                          value: group.key,
-                          isExpanded: true,
-                          itemHeight: null,
-                          items: [
-                            for (final item in groups)
-                              DropdownMenuItem(
-                                value: item.key,
-                                child: Padding(
-                                  padding: const EdgeInsets.symmetric(
-                                    vertical: 8,
-                                  ),
-                                  child: Text(
-                                    '${item.topic.isEmpty ? 'Untitled topic' : item.topic} · ${item.speechType}',
-                                    maxLines: 2,
-                                    overflow: TextOverflow.ellipsis,
+                      UiStyle.sectionGap,
+                      const CombinedPerformanceTrend(trends: null),
+                    ] else ...[
+                      InputDecorator(
+                        decoration: const InputDecoration(
+                          labelText: 'Speech topic',
+                          prefixIcon: Icon(Icons.topic_outlined),
+                        ),
+                        child: DropdownButtonHideUnderline(
+                          child: DropdownButton<String>(
+                            key: const Key('progress_topic_selector'),
+                            value: group.key,
+                            isExpanded: true,
+                            itemHeight: null,
+                            dropdownColor: Theme.of(
+                              context,
+                            ).colorScheme.surface,
+                            items: [
+                              for (final item in groups)
+                                DropdownMenuItem(
+                                  value: item.key,
+                                  child: Padding(
+                                    padding: const EdgeInsets.symmetric(
+                                      vertical: 8,
+                                    ),
+                                    child: Text(
+                                      '${item.topic.isEmpty ? 'Untitled topic' : item.topic} · ${item.speechType}',
+                                      maxLines: 2,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: TextStyle(color: navy),
+                                    ),
                                   ),
                                 ),
-                              ),
-                          ],
-                          onChanged: (value) {
-                            if (value == null) return;
-                            setState(() {
-                              _selectedTopicKey = value;
-                              _selectedOwner = state.activeUserId;
-                            });
-                          },
+                            ],
+                            onChanged: (value) {
+                              if (value == null) return;
+                              setState(() {
+                                _selectedTopicKey = value;
+                                _selectedOwner = state.activeUserId;
+                              });
+                            },
+                          ),
                         ),
                       ),
-                    ),
-                    const SizedBox(height: 10),
-                    Text(
-                      '${group.attempts.length} ${group.attempts.length == 1 ? 'attempt' : 'attempts'} · ${group.completedAttempts.length} completed · ${group.rankedAttempts.length} eligible overall scores',
-                      style: const TextStyle(color: mutedText, fontSize: 12),
-                    ),
-                    const SizedBox(height: 16),
-                    TopicProgressAnalytics(
-                      key: ValueKey((group.ownerUserId, group.key)),
-                      group: group,
-                    ),
-                    if (group.completedAttempts.length >= 2) ...[
-                      const SizedBox(height: 18),
-                      _WeakestAreaCard(
-                        session:
-                            latest != null &&
-                                !latest.isDemoSession &&
-                                !latest.isPrototypeData &&
-                                !latest.isIncompleteRehearsal
-                            ? latest
-                            : null,
+                      const SizedBox(height: 10),
+                      Text(
+                        '${group.attempts.length} ${group.attempts.length == 1 ? 'attempt' : 'attempts'} · ${group.completedAttempts.length} completed · ${group.rankedAttempts.length} eligible overall scores',
+                        style: UiStyle.caption,
                       ),
+                      const SizedBox(height: 16),
+                      TopicProgressAnalytics(
+                        key: ValueKey((group.ownerUserId, group.key)),
+                        group: group,
+                      ),
+                      if (group.completedAttempts.length >= 2) ...[
+                        const SizedBox(height: 18),
+                        _WeakestAreaCard(
+                          session:
+                              latest != null &&
+                                  !latest.isDemoSession &&
+                                  !latest.isPrototypeData &&
+                                  !latest.isIncompleteRehearsal
+                              ? latest
+                              : null,
+                        ),
+                      ],
                     ],
+                    const SizedBox(height: 18),
+                    Text(
+                      'Manage saved attempts and open individual reports in Rehearsals.',
+                      style: UiStyle.caption,
+                    ),
                   ],
-                  const SizedBox(height: 18),
-                  const Text(
-                    'Manage saved attempts and open individual reports in Rehearsals.',
-                    style: TextStyle(color: mutedText, fontSize: 12),
-                  ),
-                ],
+                ),
               ),
             ),
-          ),
-        ],
+          ],
+        ),
       ),
     );
   }
@@ -213,10 +226,10 @@ class _ProgressInsightCard extends StatelessWidget {
       elevation: 0,
       shape: RoundedRectangleBorder(
         borderRadius: BorderRadius.circular(16),
-        side: const BorderSide(color: Color(0xFFE2E8F0)),
+        side: BorderSide(color: surfaceBorder),
       ),
       child: Padding(
-        padding: const EdgeInsets.all(16),
+        padding: UiStyle.cardPadding,
         child: Row(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
@@ -236,21 +249,14 @@ class _ProgressInsightCard extends StatelessWidget {
                 children: [
                   Text(
                     title,
-                    style: const TextStyle(
+                    style: TextStyle(
                       color: navy,
                       fontSize: 15,
                       fontWeight: FontWeight.w900,
                     ),
                   ),
                   const SizedBox(height: 5),
-                  Text(
-                    message,
-                    style: const TextStyle(
-                      color: Color(0xFF526277),
-                      fontSize: 13,
-                      height: 1.4,
-                    ),
-                  ),
+                  Text(message, style: UiStyle.caption),
                 ],
               ),
             ),
@@ -317,7 +323,7 @@ class _RankingCard extends StatelessWidget {
         const SizedBox(height: 4),
         Text(
           '${formatDate(session.dateTime)} · ${session.speechType}',
-          style: const TextStyle(color: mutedText, fontSize: 12),
+          style: UiStyle.caption,
         ),
       ],
     );
@@ -361,7 +367,7 @@ class _RankingCard extends StatelessWidget {
       child: InkWell(
         onTap: onTap,
         child: Padding(
-          padding: const EdgeInsets.all(14),
+          padding: UiStyle.cardPadding,
           child: LayoutBuilder(
             builder: (context, constraints) {
               final compact =
@@ -530,7 +536,7 @@ class TopicAttemptsScreen extends StatelessWidget {
                 const SizedBox(height: 6),
                 const Text(
                   'Ranking requires at least two eligible attempts with valid Overall Performance Scores.',
-                  style: TextStyle(color: mutedText, fontSize: 13, height: 1.4),
+                  style: UiStyle.caption,
                 ),
                 const SizedBox(height: 10),
                 InfoBanner(
@@ -550,7 +556,7 @@ class TopicAttemptsScreen extends StatelessWidget {
                   color: group.rankingAvailable ? warningOrange : primaryBlue,
                 ),
                 if (group.rankingAvailable) ...[
-                  const SizedBox(height: 12),
+                  UiStyle.headingGap,
                   const Text(
                     'Individual comparison only. Measurement accuracy and visual coverage still require device validation.',
                     style: TextStyle(color: Color(0xFF617085), fontSize: 12),
@@ -558,11 +564,7 @@ class TopicAttemptsScreen extends StatelessWidget {
                   const SizedBox(height: 6),
                   const Text(
                     TopicAttemptTracking.rankingTiePolicy,
-                    style: TextStyle(
-                      color: mutedText,
-                      fontSize: 12,
-                      height: 1.4,
-                    ),
+                    style: UiStyle.caption,
                   ),
                   const SizedBox(height: 10),
                   ...group.rankedAttempts.indexed.map(
@@ -615,7 +617,7 @@ class TopicAttemptsScreen extends StatelessWidget {
                   'Attempt numbers follow chronological order, not ranking.',
                   style: TextStyle(color: Color(0xFF617085), fontSize: 13),
                 ),
-                const SizedBox(height: 12),
+                UiStyle.headingGap,
                 ...group.attempts.indexed.map(
                   (entry) => Padding(
                     padding: const EdgeInsets.only(bottom: 12),
@@ -733,7 +735,7 @@ class _TopicAttemptCard extends StatelessWidget {
                 '${formatDate(session.dateTime)} • ${formatDuration(session.duration)}${performanceRank == null ? '' : ' • Rank #$performanceRank'}',
                 style: const TextStyle(color: Color(0xFF617085), fontSize: 12),
               ),
-              const SizedBox(height: 12),
+              UiStyle.headingGap,
               Wrap(
                 spacing: 8,
                 runSpacing: 8,
@@ -900,7 +902,7 @@ class SessionDetailsScreen extends StatelessWidget {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 RehearsalReportSummary(session: session),
-                const SizedBox(height: 30),
+                UiStyle.sectionGap,
                 if (session.isIncompleteRehearsal) ...[
                   const InfoBanner(
                     icon: Icons.info_outline_rounded,
@@ -911,7 +913,7 @@ class SessionDetailsScreen extends StatelessWidget {
                   const SizedBox(height: 14),
                 ],
                 const SectionHeader('Measured feedback'),
-                const SizedBox(height: 12),
+                UiStyle.headingGap,
                 SpeakingPaceCard(
                   pace: session.speakingPace,
                   enabled: session.monitorPace,
@@ -947,18 +949,18 @@ class SessionDetailsScreen extends StatelessWidget {
                 VisualMeasurementCards(session: session),
                 const SizedBox(height: 14),
                 const SectionHeader('Performance Scores'),
-                const SizedBox(height: 12),
+                UiStyle.headingGap,
                 ProvisionalScoringPanel(summary: session.performanceScoring),
-                const SizedBox(height: 26),
+                UiStyle.sectionGap,
                 SectionHeader(
                   session.speechAudioIncomplete == true
                       ? 'Observed fillers in partial transcript'
                       : 'Filler frequencies',
                 ),
-                const SizedBox(height: 12),
+                UiStyle.headingGap,
                 Card(
                   child: Padding(
-                    padding: const EdgeInsets.all(16),
+                    padding: UiStyle.cardPadding,
                     child: fillers.isEmpty
                         ? Text(
                             !session.monitorFillers
@@ -999,24 +1001,24 @@ class SessionDetailsScreen extends StatelessWidget {
                   ),
                 ),
                 if (session.textTranscript != null) ...[
-                  const SizedBox(height: 26),
+                  UiStyle.sectionGap,
                   const SectionHeader('Text transcript'),
-                  const SizedBox(height: 12),
+                  UiStyle.headingGap,
                   RehearsalTranscriptCard(transcript: session.textTranscript!),
                 ],
                 if (session.hasScriptComparison) ...[
-                  const SizedBox(height: 26),
+                  UiStyle.sectionGap,
                   ScriptComparisonSummary(
                     documentName: session.referenceDocumentName,
                     result: session.scriptComparison!,
                   ),
                 ],
-                const SizedBox(height: 26),
+                UiStyle.sectionGap,
                 const SectionHeader('Upper-body feedback'),
-                const SizedBox(height: 12),
+                UiStyle.headingGap,
                 Card(
                   child: Padding(
-                    padding: const EdgeInsets.all(16),
+                    padding: UiStyle.cardPadding,
                     child: Text(
                       session.postureCoachingRecommendation,
                       style: const TextStyle(
@@ -1027,13 +1029,13 @@ class SessionDetailsScreen extends StatelessWidget {
                     ),
                   ),
                 ),
-                const SizedBox(height: 26),
+                UiStyle.sectionGap,
                 const SectionHeader('Coaching tips'),
-                const SizedBox(height: 12),
+                UiStyle.headingGap,
                 CoachingTipsPanel(session: session),
-                const SizedBox(height: 26),
+                UiStyle.sectionGap,
                 const SectionHeader('Next steps'),
-                const SizedBox(height: 12),
+                UiStyle.headingGap,
                 FilledButton.icon(
                   key: const Key('practice_topic_again_details'),
                   onPressed: () => Navigator.of(context).push(

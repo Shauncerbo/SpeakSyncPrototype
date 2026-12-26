@@ -5,6 +5,7 @@ import '../models/practice_session.dart';
 import '../services/topic_attempt_tracking.dart';
 import '../services/topic_score_trends.dart';
 import 'common_widgets.dart';
+import 'combined_performance_trend.dart';
 
 class TopicProgressAnalytics extends StatefulWidget {
   const TopicProgressAnalytics({super.key, required this.group});
@@ -40,18 +41,32 @@ class _TopicProgressAnalyticsState extends State<TopicProgressAnalytics> {
     final completed = group.completedAttempts;
     if (completed.length == 1) {
       final baseline = completed.single;
-      return _PerformanceBaseline(
-        session: baseline,
-        attemptNumber: group.attemptNumberFor(baseline.id),
-        trends: trends,
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          _PerformanceBaseline(
+            session: baseline,
+            attemptNumber: group.attemptNumberFor(baseline.id),
+            trends: trends,
+          ),
+          UiStyle.sectionGap,
+          CombinedPerformanceTrend(trends: trends),
+        ],
       );
     }
     if (completed.isEmpty) {
-      return const InfoBanner(
-        icon: Icons.insights_outlined,
-        title: 'No saved completed attempts',
-        message:
-            'Complete and save a rehearsal to establish a performance baseline. Incomplete, demo and temporary records are not used for analytics.',
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          const InfoBanner(
+            icon: Icons.insights_outlined,
+            title: 'No saved completed attempts',
+            message:
+                'Complete and save a rehearsal to establish a performance baseline. Incomplete, demo and temporary records are not used for analytics.',
+          ),
+          UiStyle.sectionGap,
+          CombinedPerformanceTrend(trends: trends),
+        ],
       );
     }
     final best = group.bestAttempt;
@@ -98,12 +113,12 @@ class _TopicProgressAnalyticsState extends State<TopicProgressAnalytics> {
                 ? 'Complete another eligible attempt to compare overall scores.'
                 : 'At least two eligible saved attempts with valid overall scores are needed.',
           ),
-        const SizedBox(height: 22),
-        const SectionHeader('Performance trends'),
+        UiStyle.sectionGap,
+        const SectionHeader('Topic Performance Trends'),
         const SizedBox(height: 6),
-        const Text(
+        Text(
           'Performance scores out of 100, using eligible saved measurements. Missing scores are not zero. Overall scores require ranking eligibility; limited visual coverage may affect comparisons.',
-          style: TextStyle(color: mutedText, fontSize: 13),
+          style: UiStyle.caption,
         ),
         const SizedBox(height: 10),
         LayoutBuilder(
@@ -165,13 +180,13 @@ class _TopicProgressAnalyticsState extends State<TopicProgressAnalytics> {
           child: Card(
             key: ValueKey(_metric),
             child: Padding(
-              padding: const EdgeInsets.all(16),
+              padding: UiStyle.cardPadding,
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Text(
                     _metric.label,
-                    style: const TextStyle(
+                    style: TextStyle(
                       color: navy,
                       fontSize: 16,
                       fontWeight: FontWeight.w800,
@@ -180,11 +195,11 @@ class _TopicProgressAnalyticsState extends State<TopicProgressAnalytics> {
                   const SizedBox(height: 4),
                   Text(
                     '$available of ${points.length} attempts have an eligible score',
-                    style: const TextStyle(color: mutedText, fontSize: 12),
+                    style: UiStyle.caption,
                   ),
                   const SizedBox(height: 14),
                   if (available == 0)
-                    const Text(
+                    Text(
                       'No eligible scores yet. Save a rehearsal with the required valid measurements to see this trend.',
                       style: TextStyle(color: mutedText),
                     )
@@ -194,31 +209,22 @@ class _TopicProgressAnalyticsState extends State<TopicProgressAnalytics> {
                         padding: const EdgeInsets.only(bottom: 8),
                         child: Text(
                           'Showing attempts ${shownPoints.first.attemptNumber}–${shownPoints.last.attemptNumber} of ${points.length}',
-                          style: const TextStyle(
-                            color: mutedText,
-                            fontSize: 12,
-                          ),
+                          style: UiStyle.caption,
                         ),
                       ),
                     if (available == 1)
-                      const Padding(
-                        padding: EdgeInsets.only(bottom: 10),
+                      Padding(
+                        padding: const EdgeInsets.only(bottom: 10),
                         child: Text(
                           'One score is available. Complete another eligible attempt to see a trend.',
-                          style: TextStyle(color: mutedText, fontSize: 12),
+                          style: UiStyle.caption,
                         ),
                       ),
-                    const Row(
+                    Row(
                       mainAxisAlignment: MainAxisAlignment.spaceBetween,
                       children: [
-                        Text(
-                          '0',
-                          style: TextStyle(color: mutedText, fontSize: 12),
-                        ),
-                        Text(
-                          '100',
-                          style: TextStyle(color: mutedText, fontSize: 12),
-                        ),
+                        Text('0', style: UiStyle.caption),
+                        Text('100', style: UiStyle.caption),
                       ],
                     ),
                     const SizedBox(height: 6),
@@ -244,17 +250,19 @@ class _TopicProgressAnalyticsState extends State<TopicProgressAnalytics> {
             ),
           ),
         ),
-        const SizedBox(height: 22),
+        UiStyle.sectionGap,
+        CombinedPerformanceTrend(trends: trends),
+        UiStyle.sectionGap,
         const SectionHeader('Performance Changes'),
         const SizedBox(height: 6),
         Text(
           'Attempt 1 vs Attempt ${points.length}. Only comparable scores have a change value.',
-          style: const TextStyle(color: mutedText, fontSize: 13),
+          style: UiStyle.caption,
         ),
         const SizedBox(height: 10),
         Card(
           child: Padding(
-            padding: const EdgeInsets.all(14),
+            padding: UiStyle.cardPadding,
             child: Column(
               children: [
                 for (final (index, metric) in comparisonMetrics.indexed) ...[
@@ -269,7 +277,7 @@ class _TopicProgressAnalyticsState extends State<TopicProgressAnalytics> {
                   if (comparisonMetrics.isNotEmpty) const Divider(height: 20),
                   Text(
                     'Scores unavailable at both endpoints: ${unavailableMetrics.map((metric) => metric.shortLabel).join(', ')}.',
-                    style: const TextStyle(color: mutedText, fontSize: 13),
+                    style: TextStyle(color: mutedText, fontSize: 13),
                   ),
                 ],
               ],
@@ -285,7 +293,7 @@ class _TopicProgressAnalyticsState extends State<TopicProgressAnalytics> {
           )),
           comparisons: group.savedDeliveryComparisons,
         ),
-        const SizedBox(height: 22),
+        UiStyle.sectionGap,
         _PerformanceInsightsPanel(insights: trends.insights),
       ],
     );
@@ -316,24 +324,17 @@ class _ScoreBar extends StatelessWidget {
               children: [
                 Text(
                   'Attempt ${point.attemptNumber}',
-                  style: const TextStyle(
-                    color: navy,
-                    fontWeight: FontWeight.w700,
-                  ),
+                  style: TextStyle(color: navy, fontWeight: FontWeight.w700),
                 ),
                 Text(
                   score == null ? 'Unavailable' : score.toStringAsFixed(2),
-                  style: TextStyle(
+                  style: UiStyle.measurement.copyWith(
                     color: score == null ? mutedText : primaryBlue,
-                    fontWeight: FontWeight.w800,
                   ),
                 ),
               ],
             ),
-            Text(
-              formatDate(point.date),
-              style: const TextStyle(color: mutedText, fontSize: 11),
-            ),
+            Text(formatDate(point.date), style: UiStyle.chartLabel),
             if (score != null) ...[
               const SizedBox(height: 6),
               LinearProgressIndicator(
@@ -406,19 +407,19 @@ class _PerformanceBaseline extends StatelessWidget {
         const SizedBox(height: 6),
         Text(
           'Attempt $attemptNumber · ${formatDate(session.dateTime)} · Performance scores',
-          style: const TextStyle(color: mutedText, fontSize: 13),
+          style: UiStyle.caption,
         ),
         if (session.speechAudioIncomplete == null) ...[
           const SizedBox(height: 6),
-          const Text(
+          Text(
             'Recording completeness was not recorded. Speech measurements are historical and not comparable for ranking.',
-            style: TextStyle(color: mutedText, fontSize: 12),
+            style: UiStyle.caption,
           ),
         ],
         const SizedBox(height: 10),
         Card(
           child: Padding(
-            padding: const EdgeInsets.all(16),
+            padding: UiStyle.cardPadding,
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
@@ -427,16 +428,13 @@ class _PerformanceBaseline extends StatelessWidget {
                     const Divider(height: 20),
                   Text(
                     metric.label,
-                    style: const TextStyle(
-                      color: navy,
-                      fontWeight: FontWeight.w800,
-                    ),
+                    style: TextStyle(color: navy, fontWeight: FontWeight.w800),
                   ),
                   const SizedBox(height: 4),
                   Text(
                     _score(metric),
                     key: ValueKey('baseline_${metric.name}'),
-                    style: const TextStyle(
+                    style: TextStyle(
                       color: navy,
                       fontSize: 16,
                       fontWeight: FontWeight.w700,
@@ -445,7 +443,7 @@ class _PerformanceBaseline extends StatelessWidget {
                   if (metric != TopicScoreMetric.overall)
                     Text(
                       measurements[metric] ?? 'Measurement unavailable',
-                      style: const TextStyle(color: mutedText, fontSize: 13),
+                      style: TextStyle(color: mutedText, fontSize: 13),
                     ),
                 ],
               ],
@@ -453,7 +451,7 @@ class _PerformanceBaseline extends StatelessWidget {
           ),
         ),
         const SizedBox(height: 10),
-        const Text(
+        Text(
           'Complete another rehearsal of this topic to compare your available performance measurements. Ranking requires at least two eligible overall scores.',
           style: TextStyle(color: mutedText, height: 1.4),
         ),
@@ -478,18 +476,18 @@ class TopicDeliveryChanges extends StatelessWidget {
       padding: const EdgeInsets.symmetric(horizontal: 12),
       child: ExpansionTile(
         initiallyExpanded: initiallyExpanded,
-        title: const Text(
+        title: Text(
           'Delivery measurements',
           style: TextStyle(color: navy, fontWeight: FontWeight.w700),
         ),
-        subtitle: const Text(
+        subtitle: Text(
           'First-to-latest WPM, fillers and visual measurements',
-          style: TextStyle(color: mutedText, fontSize: 12),
+          style: UiStyle.caption,
         ),
         children: [
           if (comparisons.isEmpty)
-            const Padding(
-              padding: EdgeInsets.only(bottom: 14),
+            Padding(
+              padding: const EdgeInsets.only(bottom: 14),
               child: Text(
                 'Comparable final measurements are unavailable for these attempts.',
                 style: TextStyle(color: mutedText),
@@ -519,7 +517,7 @@ class _DeliveryChange extends StatelessWidget {
     return Row(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Icon(icon, color: color),
+        Icon(icon, color: color == mutedText ? mutedText : color),
         const SizedBox(width: 10),
         Expanded(
           child: Column(
@@ -527,23 +525,14 @@ class _DeliveryChange extends StatelessWidget {
             children: [
               Text(
                 comparison.label,
-                style: const TextStyle(
-                  color: navy,
-                  fontWeight: FontWeight.w800,
-                ),
+                style: TextStyle(color: navy, fontWeight: FontWeight.w800),
               ),
               const SizedBox(height: 4),
               Text(
                 '${comparison.firstValue} → ${comparison.latestValue}',
-                style: const TextStyle(
-                  color: navy,
-                  fontWeight: FontWeight.w700,
-                ),
+                style: TextStyle(color: navy, fontWeight: FontWeight.w700),
               ),
-              Text(
-                comparison.summary,
-                style: const TextStyle(color: mutedText, fontSize: 13),
-              ),
+              Text(comparison.summary, style: UiStyle.caption),
             ],
           ),
         ),
@@ -573,25 +562,25 @@ class _PerformanceInsightsPanel extends StatelessWidget {
         else
           Card(
             child: Padding(
-              padding: const EdgeInsets.all(16),
+              padding: UiStyle.cardPadding,
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Text(
                     '${_signedPoints(result.overallChange)} points overall',
                     key: const Key('insight_overall_change'),
-                    style: const TextStyle(
+                    style: TextStyle(
                       color: navy,
                       fontSize: 20,
                       fontWeight: FontWeight.w800,
                     ),
                   ),
                   const SizedBox(height: 6),
-                  const Text(
+                  Text(
                     'Weighted contributions to the observed score change',
                     style: TextStyle(color: mutedText, fontSize: 13),
                   ),
-                  const SizedBox(height: 12),
+                  UiStyle.headingGap,
                   for (final entry in result.contributions.entries) ...[
                     Row(
                       children: [
@@ -622,22 +611,19 @@ class _PerformanceInsightsPanel extends StatelessWidget {
                     result.largestPositive.isEmpty
                         ? 'No component contributed a positive change.'
                         : 'Largest positive contribution: ${result.largestPositive.map((metric) => metric.shortLabel).join(', ')}.',
-                    style: const TextStyle(
-                      color: navy,
-                      fontWeight: FontWeight.w700,
-                    ),
+                    style: TextStyle(color: navy, fontWeight: FontWeight.w700),
                   ),
                   const SizedBox(height: 6),
                   Text(
                     result.declined.isEmpty
                         ? 'No component score declined.'
                         : 'Lower component scores: ${result.declined.map((metric) => metric.shortLabel).join(', ')}.',
-                    style: const TextStyle(color: mutedText, height: 1.4),
+                    style: TextStyle(color: mutedText, height: 1.4),
                   ),
                   const SizedBox(height: 8),
-                  const Text(
+                  Text(
                     'These contributions describe observed differences, not their causes. Values are rounded for display only.',
-                    style: TextStyle(color: mutedText, fontSize: 12),
+                    style: UiStyle.caption,
                   ),
                 ],
               ),
@@ -682,7 +668,7 @@ class _ScoreComparison extends StatelessWidget {
       children: [
         Text(
           metric.label,
-          style: const TextStyle(color: navy, fontWeight: FontWeight.w800),
+          style: TextStyle(color: navy, fontWeight: FontWeight.w800),
         ),
         const SizedBox(height: 5),
         Wrap(
@@ -691,11 +677,11 @@ class _ScoreComparison extends StatelessWidget {
           children: [
             Text(
               'First: ${display(points.first.score)}',
-              style: const TextStyle(color: mutedText, fontSize: 13),
+              style: UiStyle.caption,
             ),
             Text(
               'Latest: ${display(points.last.score)}',
-              style: const TextStyle(
+              style: TextStyle(
                 color: navy,
                 fontSize: 13,
                 fontWeight: FontWeight.w700,
@@ -707,13 +693,15 @@ class _ScoreComparison extends StatelessWidget {
         Row(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Icon(icon, size: 18, color: color),
+            Icon(icon, size: 18, color: color == mutedText ? mutedText : color),
             const SizedBox(width: 6),
             Expanded(
               child: Text(
                 description,
                 style: TextStyle(
-                  color: statusTextColor(color),
+                  color: color == mutedText
+                      ? mutedText
+                      : statusTextColor(color),
                   fontSize: 12,
                   fontWeight: FontWeight.w700,
                 ),

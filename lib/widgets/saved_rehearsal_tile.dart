@@ -19,6 +19,8 @@ class SavedRehearsalTile extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    const accent = primaryBlue;
+    const muted = mutedText;
     final score =
         session.isDemoSession ||
             session.isPrototypeData ||
@@ -30,20 +32,16 @@ class SavedRehearsalTile extends StatelessWidget {
         onTap: onTap,
         borderRadius: BorderRadius.circular(20),
         child: Padding(
-          padding: const EdgeInsets.all(14),
+          padding: UiStyle.cardPadding,
           child: Row(
             children: [
               Container(
                 padding: const EdgeInsets.all(11),
                 decoration: BoxDecoration(
-                  color: primaryBlue.withValues(alpha: .09),
+                  color: accent.withValues(alpha: .09),
                   borderRadius: BorderRadius.circular(14),
                 ),
-                child: const Icon(
-                  Icons.mic_none_rounded,
-                  color: primaryBlue,
-                  size: 23,
-                ),
+                child: Icon(Icons.mic_none_rounded, color: accent, size: 23),
               ),
               const SizedBox(width: 12),
               Expanded(
@@ -52,7 +50,7 @@ class SavedRehearsalTile extends StatelessWidget {
                   children: [
                     Text(
                       session.title,
-                      style: const TextStyle(
+                      style: TextStyle(
                         color: navy,
                         fontWeight: FontWeight.w800,
                         fontSize: 16,
@@ -63,12 +61,12 @@ class SavedRehearsalTile extends StatelessWidget {
                     const SizedBox(height: 4),
                     Text(
                       '${formatDate(session.dateTime)} · ${formatDuration(session.duration)}',
-                      style: const TextStyle(color: mutedText, fontSize: 12),
+                      style: UiStyle.caption,
                     ),
                     const SizedBox(height: 4),
                     Text(
                       '${session.speechType}${attemptNumber == null ? '' : ' · Attempt $attemptNumber'}${session.isDemoSession ? ' · Demo example' : ''}',
-                      style: const TextStyle(
+                      style: TextStyle(
                         color: accentTeal,
                         fontSize: 12,
                         fontWeight: FontWeight.w700,
@@ -82,7 +80,7 @@ class SavedRehearsalTile extends StatelessWidget {
                           ? 'Not scored'
                           : 'Performance score · ${score.toStringAsFixed(2)} / 100',
                       style: TextStyle(
-                        color: score == null ? mutedText : primaryBlue,
+                        color: score == null ? muted : accent,
                         fontSize: 12,
                         fontWeight: FontWeight.w700,
                       ),
@@ -91,7 +89,7 @@ class SavedRehearsalTile extends StatelessWidget {
                 ),
               ),
               const SizedBox(width: 6),
-              const Icon(Icons.chevron_right_rounded, color: mutedText),
+              Icon(Icons.chevron_right_rounded, color: muted),
             ],
           ),
         ),

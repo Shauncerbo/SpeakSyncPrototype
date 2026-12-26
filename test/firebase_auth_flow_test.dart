@@ -44,6 +44,79 @@ Widget _authHarness({
 
 void main() {
   testWidgets(
+    'registration blocks short passwords and requires explicit privacy acceptance',
+    (tester) async {
+      final auth = FakeAuthService();
+      addTearDown(auth.dispose);
+      await tester.pumpWidget(
+        _authHarness(
+          auth: auth,
+          state: AppState(useDemoData: false),
+          home: const RegisterScreen(),
+        ),
+      );
+      Future<void> enter(String key, String value) =>
+          tester.enterText(find.byKey(Key(key)), value);
+      await enter('register_first_name', 'Maria');
+      await enter('register_last_name', 'Cruz');
+      await enter('register_email', 'maria@example.test');
+      await enter('register_password', 'short');
+      await enter('register_confirm_password', 'short');
+      await tester.pump();
+      expect(find.text('Estimated password strength: Weak'), findsOneWidget);
+      final submit = find.text('Create Account');
+      await tester.ensureVisible(submit);
+      await tester.tap(submit);
+      await tester.pump();
+      expect(
+        find.text('Password must be at least 8 characters.'),
+        findsOneWidget,
+      );
+      expect(auth.registrationCalls, 0);
+      await enter('register_password', 'Speech!River2026');
+      await enter('register_confirm_password', 'Speech!River2026');
+      await tester.pump();
+      expect(find.text('Estimated password strength: Strong'), findsOneWidget);
+      await tester.ensureVisible(submit);
+      await tester.tap(submit);
+      await tester.pump();
+      expect(
+        find.text('Please accept the Privacy Policy before registering.'),
+        findsOneWidget,
+      );
+      expect(auth.registrationCalls, 0);
+      final policy = find.byKey(const Key('registration_privacy_policy'));
+      await tester.ensureVisible(policy);
+      await tester.tap(policy);
+      await tester.pumpAndSettle();
+      expect(find.text('Privacy Policy'), findsOneWidget);
+      expect(
+        find.textContaining('Firebase Authentication processes'),
+        findsOneWidget,
+      );
+      await tester.tap(find.text('Got it'));
+      await tester.pumpAndSettle();
+      expect(
+        tester
+            .widget<CheckboxListTile>(
+              find.byKey(const Key('accept_privacy_policy')),
+            )
+            .value,
+        isFalse,
+      );
+      final accept = find.byKey(const Key('accept_privacy_policy'));
+      await tester.ensureVisible(accept);
+      await tester.tap(accept);
+      await tester.pump();
+      await tester.ensureVisible(submit);
+      await tester.tap(submit);
+      await tester.pumpAndSettle();
+      expect(auth.registrationCalls, 1);
+      expect(auth.verificationEmailCalls, 1);
+      expect(find.byType(EmailVerificationScreen), findsOneWidget);
+    },
+  );
+  testWidgets(
     'registration stores the UID and sends a real verification step',
     (tester) async {
       final auth = FakeAuthService();
@@ -77,6 +150,10 @@ void main() {
         find.byKey(const Key('register_confirm_password')),
         'safePassword1',
       );
+      final acceptance = find.byKey(const Key('accept_privacy_policy'));
+      await tester.ensureVisible(acceptance);
+      await tester.tap(acceptance);
+      await tester.pump();
       await tester.ensureVisible(find.text('Create Account'));
       await tester.tap(find.text('Create Account'));
       await tester.pumpAndSettle();
@@ -85,6 +162,7 @@ void main() {
       expect(find.text('Verify your email'), findsOneWidget);
       expect(find.text('Hello, Maria!'), findsNothing);
       expect(auth.registrationCalls, 1);
+      expect(auth.lastPrivacyAccepted, isTrue);
       expect(auth.verificationEmailCalls, 1);
       expect(state.activeUserId, 'new-user');
       expect(state.currentUserProfile?.firstName, 'Maria');

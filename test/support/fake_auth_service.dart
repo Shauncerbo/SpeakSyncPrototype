@@ -40,6 +40,8 @@ class FakeAuthService extends AuthService {
   int passwordResetCalls = 0;
   int signOutCalls = 0;
   String? lastResetEmail;
+  bool? lastKeepSignedIn;
+  bool? lastPrivacyAccepted;
 
   @override
   AuthUser? get currentUser => _currentUser;
@@ -67,8 +69,10 @@ class FakeAuthService extends AuthService {
     required String email,
     required String password,
     required String displayName,
+    required bool privacyAccepted,
   }) async {
     registrationCalls++;
+    lastPrivacyAccepted = privacyAccepted;
     _throwIfNeeded();
     final user = AuthUser(
       uid: registrationUser.uid,
@@ -84,8 +88,10 @@ class FakeAuthService extends AuthService {
   Future<AuthUser> signIn({
     required String email,
     required String password,
+    bool keepSignedIn = true,
   }) async {
     signInCalls++;
+    lastKeepSignedIn = keepSignedIn;
     _throwIfNeeded();
     final user = signInUser.copyWith(email: email);
     setUser(user);

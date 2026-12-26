@@ -37,6 +37,34 @@ const darkSystemBars = SystemUiOverlayStyle(
   systemNavigationBarIconBrightness: Brightness.light,
 );
 
+/// Shared light-surface styles. The splash and camera stage own their
+/// high-contrast local treatments independently of the device brightness.
+abstract final class UiStyle {
+  static const cardPadding = EdgeInsets.all(16);
+  static const sectionGap = SizedBox(height: 24);
+  static const headingGap = SizedBox(height: 12);
+  static const sectionHeading = TextStyle(
+    color: navy,
+    fontSize: 20,
+    height: 1.25,
+    fontWeight: FontWeight.w800,
+  );
+  static const caption = TextStyle(color: mutedText, fontSize: 12, height: 1.4);
+  static const chartLabel = TextStyle(
+    color: mutedText,
+    fontSize: 12,
+    height: 1.2,
+    fontWeight: FontWeight.w500,
+    fontFeatures: [FontFeature.tabularFigures()],
+  );
+  static const measurement = TextStyle(
+    color: navy,
+    fontSize: 14,
+    fontWeight: FontWeight.w800,
+    fontFeatures: [FontFeature.tabularFigures()],
+  );
+}
+
 ThemeData buildAppTheme() {
   final colorScheme = ColorScheme.fromSeed(
     seedColor: primaryBlue,
@@ -85,16 +113,13 @@ ThemeData buildAppTheme() {
             fontWeight: FontWeight.w800,
             color: navy,
           ),
-          titleLarge: const TextStyle(
-            fontSize: 20,
-            fontWeight: FontWeight.w700,
-            color: navy,
-          ),
+          titleLarge: UiStyle.sectionHeading,
           titleMedium: const TextStyle(
             fontSize: 16,
             fontWeight: FontWeight.w700,
             color: Colors.black,
           ),
+          bodySmall: UiStyle.caption,
           bodyMedium: const TextStyle(
             fontSize: 14,
             height: 1.4,

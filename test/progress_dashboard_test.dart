@@ -83,8 +83,24 @@ void main() {
         );
         expect(find.text('3 min'), findsOneWidget);
         expect(find.text('Performance Baseline'), findsOneWidget);
+        expect(find.text('Combined Performance Trend'), findsOneWidget);
+        expect(
+          tester
+              .widget<Text>(
+                find.byKey(const ValueKey('combined_score_overall')),
+              )
+              .data,
+          'Unavailable',
+        );
         expect(find.text('Performance Changes'), findsNothing);
         expect(find.text('Score unavailable'), findsWidgets);
+        final isolate = find.byKey(const ValueKey('combined_only_pace'));
+        final restore = find.byKey(const Key('combined_show_all'));
+        await tester.ensureVisible(isolate);
+        await tester.pumpAndSettle();
+        await tester.tap(isolate);
+        await tester.pumpAndSettle();
+        expect(tester.widget<TextButton>(restore).onPressed, isNotNull);
         final selector = find.byKey(const Key('progress_topic_selector'));
         await tester.ensureVisible(selector);
         await tester.pumpAndSettle();
@@ -92,6 +108,11 @@ void main() {
         await tester.pumpAndSettle();
         await tester.tap(find.text('Public Speaking · Impromptu').last);
         await tester.pumpAndSettle();
+        expect(
+          tester.widget<TextButton>(restore).onPressed,
+          isNull,
+          reason: 'A different speech type must start with all five lines',
+        );
         expect(find.text('Best Attempt: Attempt 2'), findsOneWidget);
         expect(
           find.textContaining('95.00 / 100 Overall Performance Score'),
@@ -99,6 +120,31 @@ void main() {
         );
         expect(find.text('+10.00 pts · Improved'), findsOneWidget);
         expect(find.text('Performance Insights'), findsOneWidget);
+        expect(find.text('Combined Performance Trend'), findsOneWidget);
+        expect(
+          tester
+              .widget<Text>(
+                find.byKey(const ValueKey('combined_score_overall')),
+              )
+              .data,
+          '95.00 / 100',
+        );
+        final combinedPlot = find.byKey(const Key('combined_plot'));
+        await tester.ensureVisible(combinedPlot);
+        await tester.pumpAndSettle();
+        await tester.tapAt(
+          tester.getTopLeft(combinedPlot) +
+              Offset(tester.getSize(combinedPlot).width / 4, 30),
+        );
+        await tester.pumpAndSettle();
+        expect(
+          tester
+              .widget<Text>(
+                find.byKey(const ValueKey('combined_score_overall')),
+              )
+              .data,
+          '85.00 / 100',
+        );
         expect(find.byKey(const ValueKey('trend_overall_1')), findsOneWidget);
         expect(find.byKey(const ValueKey('trend_overall_2')), findsOneWidget);
         expect(find.text('Session history'), findsNothing);
@@ -119,6 +165,16 @@ void main() {
         expect(find.text('No practiced topics yet'), findsOneWidget);
         expect(find.textContaining('Best Attempt:'), findsNothing);
         expect(find.byKey(const ValueKey('trend_pace_1')), findsNothing);
+        expect(find.byKey(const Key('combined_empty')), findsOneWidget);
+        expect(restore, findsNothing);
+        expect(
+          find.byKey(const Key('combined_selected_attempt')),
+          findsNothing,
+        );
+        expect(
+          find.byKey(const ValueKey('combined_score_overall')),
+          findsNothing,
+        );
         expect(tester.takeException(), isNull);
         await tester.pumpWidget(const SizedBox());
       } finally {
@@ -136,6 +192,11 @@ void main() {
     tester.view.physicalSize = const Size(320, 568);
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.reset);
+    tester.binding.platformDispatcher.platformBrightnessTestValue =
+        Brightness.dark;
+    addTearDown(
+      tester.binding.platformDispatcher.clearPlatformBrightnessTestValue,
+    );
     final state = AppState(useDemoData: false);
     await state.activateAuthenticatedUser(
       userId: 'uid-a',
@@ -174,6 +235,11 @@ void main() {
     expect(find.textContaining('One score is available.'), findsOneWidget);
     expect(find.text('Comparison unavailable'), findsWidgets);
     expect(find.textContaining('Best Attempt:'), findsNothing);
+    final plot = find.byKey(const Key('combined_plot'));
+    expect(Theme.of(tester.element(plot)).brightness, Brightness.light);
+    await tester.ensureVisible(plot);
+    await tester.pumpAndSettle();
+    expect(tester.takeException(), isNull);
     await tester.ensureVisible(find.byKey(const ValueKey('trend_overall_2')));
     await tester.pumpAndSettle();
     expect(tester.takeException(), isNull);

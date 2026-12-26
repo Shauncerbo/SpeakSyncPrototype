@@ -8,6 +8,7 @@ import '../services/build_information.dart';
 import '../state/app_state.dart';
 import '../widgets/common_widgets.dart';
 import '../widgets/app_tutorial.dart';
+import '../widgets/privacy_policy_dialog.dart';
 
 class SettingsScreen extends StatelessWidget {
   const SettingsScreen({super.key});
@@ -38,46 +39,7 @@ class SettingsScreen extends StatelessWidget {
   }
 
   Future<void> _privacy(BuildContext context) {
-    return showDialog<void>(
-      context: context,
-      builder: (context) => AlertDialog(
-        scrollable: true,
-        title: const Row(
-          children: [
-            Icon(Icons.privacy_tip_outlined, color: accentTeal),
-            SizedBox(width: 10),
-            Expanded(child: Text('Privacy Details')),
-          ],
-        ),
-        content: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            _DialogPoint(
-              'Recorded speech audio is sent to ${AppConfig.transcriptionProviderName} for OpenAI Whisper transcription. Optional live feedback also sends short audio chunks.',
-            ),
-            _DialogPoint(
-              'MediaPipe Pose and Face analyze camera frames locally on your device. The normal rehearsal flow does not save or upload video. Head direction does not measure eye contact or concentration.',
-            ),
-            _DialogPoint(
-              'Transcripts, reference scripts, rehearsal results, and preferences are stored locally using Hive. If local storage is unavailable, unsaved data stays in app memory.',
-            ),
-            _DialogPoint(
-              'The app attempts to delete temporary audio after processing, restart, or cancellation. Crashes or cleanup errors can leave files behind.',
-            ),
-            _DialogPoint(
-              '${AppConfig.transcriptionProviderName} handles uploaded audio under its own policies. The app cannot verify provider-side deletion.',
-            ),
-          ],
-        ),
-        actions: [
-          FilledButton(
-            onPressed: () => Navigator.of(context).pop(),
-            child: const Text('Got it'),
-          ),
-        ],
-      ),
-    );
+    return showPrivacyPolicy(context);
   }
 
   Future<void> _savedData(BuildContext context) {
@@ -208,10 +170,10 @@ class SettingsScreen extends StatelessWidget {
         title: const Text('Help and Instructions'),
         scrollable: true,
         content: const Text(
-          '1. Start a practice from Home.\n\n'
-          '2. Choose your speech and monitoring settings.\n\n'
-          '3. Complete Device Check, then check camera framing and ambient noise. Press I’m Ready and wait for the countdown. Speech transcription requires internet.\n\n'
-          '4. End the session to review and save your report.',
+          '1. Tap Start Practice on Home. In Speech Details, Prepared and Persuasive require a reference script. Impromptu needs no script. Tap Continue.\n\n'
+          '2. In Monitoring Preferences, choose measurements. Live feedback is optional. Internet is required to start and to transcribe your speech. Tap Continue.\n\n'
+          "3. Complete Device Check. Tap Continue to preview, check framing and noise, then tap I'm Ready for the countdown.\n\n"
+          '4. Tap End Session, review the report and tap Save to Progress.',
           style: TextStyle(height: 1.45),
         ),
         actions: [
@@ -468,30 +430,6 @@ class _PreferenceSwitch extends StatelessWidget {
       subtitle: Text(subtitle),
       value: value,
       onChanged: onChanged,
-    );
-  }
-}
-
-class _DialogPoint extends StatelessWidget {
-  const _DialogPoint(this.text);
-  final String text;
-
-  @override
-  Widget build(BuildContext context) {
-    return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 6),
-      child: Row(
-        children: [
-          const Icon(Icons.check_circle_rounded, color: successGreen, size: 20),
-          const SizedBox(width: 10),
-          Expanded(
-            child: Text(
-              text,
-              style: const TextStyle(fontSize: 13, height: 1.3),
-            ),
-          ),
-        ],
-      ),
     );
   }
 }

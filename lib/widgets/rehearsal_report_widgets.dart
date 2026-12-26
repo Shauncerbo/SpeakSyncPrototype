@@ -48,7 +48,7 @@ class RehearsalReportSummary extends StatelessWidget {
             ),
             const SizedBox(height: 18),
             Container(
-              padding: const EdgeInsets.all(18),
+              padding: UiStyle.cardPadding,
               decoration: BoxDecoration(
                 color: pageBackground,
                 borderRadius: BorderRadius.circular(16),
@@ -181,7 +181,7 @@ class _VisualMeasurement extends StatelessWidget {
   @override
   Widget build(BuildContext context) => Card(
     child: Padding(
-      padding: const EdgeInsets.all(16),
+      padding: UiStyle.cardPadding,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
@@ -223,10 +223,7 @@ class _VisualMeasurement extends StatelessWidget {
             ),
           ],
           const SizedBox(height: 8),
-          Text(
-            description,
-            style: const TextStyle(color: mutedText, fontSize: 13, height: 1.4),
-          ),
+          Text(description, style: UiStyle.caption),
         ],
       ),
     ),
@@ -240,7 +237,7 @@ class RehearsalTranscriptCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) => Card(
     child: Padding(
-      padding: const EdgeInsets.all(18),
+      padding: UiStyle.cardPadding,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [

@@ -55,7 +55,7 @@ class LiveFeedbackOverlay extends StatelessWidget {
         framingWarning,
       ]),
       builder: (context, child) {
-        final cards = <Widget>[];
+        final cards = <_Notice>[];
         if (systemMessage != null) {
           cards.add(
             _card(
@@ -131,8 +131,8 @@ class LiveFeedbackOverlay extends StatelessWidget {
         if (cards.isEmpty) return const SizedBox.shrink();
         return LayoutBuilder(
           builder: (context, constraints) {
-            // Reserve bottom space for the mic meter and media controls. On short
-            // landscape previews or large text, cards scroll rather than overflow.
+            // Reserve space for the mic meter. Never hide an operational
+            // problem behind a scrollable stack of coaching alerts.
             final maxHeight = math.max(
               36.0,
               math.min(220.0, constraints.maxHeight - 76),
@@ -150,18 +150,11 @@ class LiveFeedbackOverlay extends StatelessWidget {
                         maxWidth: 360,
                         maxHeight: maxHeight,
                       ),
-                      child: SingleChildScrollView(
-                        primary: false,
-                        child: Column(
-                          mainAxisSize: MainAxisSize.min,
-                          crossAxisAlignment: CrossAxisAlignment.stretch,
-                          children: [
-                            for (var i = 0; i < cards.length; i++) ...[
-                              if (i > 0) const SizedBox(height: 4),
-                              cards[i],
-                            ],
-                          ],
-                        ),
+                      child: _fitNotices(
+                        context,
+                        cards,
+                        math.min(360.0, constraints.maxWidth - 16),
+                        maxHeight,
                       ),
                     ),
                   ),
@@ -174,12 +167,136 @@ class LiveFeedbackOverlay extends StatelessWidget {
     );
   }
 
-  Widget _card(
+  Widget _fitNotices(
+    BuildContext context,
+    List<_Notice> cards,
+    double width,
+    double height,
+  ) {
+    const style = TextStyle(
+      color: Colors.white,
+      fontSize: 14,
+      height: 1.2,
+      fontWeight: FontWeight.w600,
+    );
+    final painter = TextPainter(
+      textDirection: Directionality.of(context),
+      textScaler: MediaQuery.textScalerOf(context),
+    );
+    double measure(String message) {
+      painter.text = TextSpan(
+        text: message,
+        style: style.merge(
+          DefaultTextStyle.of(context).style.copyWith(
+            fontSize: 14,
+            height: 1.2,
+            fontWeight: FontWeight.w600,
+          ),
+        ),
+      );
+      painter.layout(maxWidth: math.max(1, width - 44));
+      return math.max(16, painter.height).toDouble() + 16;
+    }
+
+    final total = cards.fold<double>(
+      0,
+      (sum, item) => sum + measure(item.message) + 4,
+    );
+    if (total <= height) {
+      painter.dispose();
+      return Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          for (final (index, item) in cards.indexed) ...[
+            if (index > 0) const SizedBox(height: 4),
+            _noticeCard(item, style),
+          ],
+        ],
+      );
+    }
+
+    // Keep the operational message first, then framing before posture/face.
+    // Compact cues retain their original lifetimes; no new alert timer.
+    const short = {
+      'camera_framing_warning': 1,
+      'missing_landmarks_warning': 2,
+      'face_attention_warning': 3,
+      'persistent_posture_warning': 4,
+      'temporary_rehearsal_alert': 5,
+    };
+    cards.sort((a, b) => (short[a.id] ?? 0).compareTo(short[b.id] ?? 0));
+    final first = cards.first;
+    final cues = cards
+        .map(
+          (item) => switch (item.id) {
+            'camera_framing_warning' =>
+              item.message.contains('farther') ? 'Step back' : 'Move closer',
+            'missing_landmarks_warning' => 'Move into view',
+            'face_attention_warning' => 'Face camera',
+            'persistent_posture_warning' => 'Sit or stand tall',
+            'temporary_rehearsal_alert' => item.message.replaceFirst(
+              'Filler detected: ',
+              'Filler: ',
+            ),
+            _ => item.message,
+          },
+        )
+        .toList();
+    final full = cues.join(' · ');
+    final showAll = measure(full) <= height;
+    painter.dispose();
+    return Semantics(
+      label: cards.map((item) => item.message).join('. '),
+      excludeSemantics: true,
+      child: Container(
+        key: Key(first.id),
+        width: width,
+        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+        decoration: BoxDecoration(
+          color: const Color(0xF21A2938),
+          borderRadius: BorderRadius.circular(12),
+          border: Border.all(color: first.color),
+        ),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Flexible(
+              child: FittedBox(
+                fit: BoxFit.scaleDown,
+                child: SizedBox(
+                  width: width - 18,
+                  child: Text(
+                    showAll ? full : cues.first,
+                    textAlign: TextAlign.center,
+                    style: style,
+                  ),
+                ),
+              ),
+            ),
+            if (!showAll && cards.length > 1)
+              Wrap(
+                spacing: 10,
+                children: [
+                  for (final item in cards.skip(1))
+                    Icon(item.icon, size: 18, color: item.color),
+                ],
+              ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  _Notice _card(
     String id,
     String message,
     IconData icon, {
     Color color = warningOrange,
-  }) {
+  }) => (id: id, message: message, icon: icon, color: color);
+
+  Widget _noticeCard(_Notice notice, TextStyle style) {
+    final (:id, :message, :icon, :color) = notice;
     return Container(
       key: Key(id),
       padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 6),
@@ -192,18 +309,11 @@ class LiveFeedbackOverlay extends StatelessWidget {
         children: [
           Icon(icon, color: color, size: 16),
           const SizedBox(width: 6),
-          Expanded(
-            child: Text(
-              message,
-              style: const TextStyle(
-                color: Colors.white,
-                fontSize: 12,
-                fontWeight: FontWeight.w600,
-              ),
-            ),
-          ),
+          Expanded(child: Text(message, style: style)),
         ],
       ),
     );
   }
 }
+
+typedef _Notice = ({String id, String message, IconData icon, Color color});

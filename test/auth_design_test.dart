@@ -28,6 +28,7 @@ class _WaitingAuth extends FakeAuthService {
   Future<AuthUser> signIn({
     required String email,
     required String password,
+    bool keepSignedIn = true,
   }) async {
     signInCalls++;
     await gate.future;
@@ -36,6 +37,40 @@ class _WaitingAuth extends FakeAuthService {
 }
 
 void main() {
+  for (final keep in [true, false]) {
+    testWidgets('login submits keep-signed-in choice $keep', (tester) async {
+      final auth = FakeAuthService();
+      addTearDown(auth.dispose);
+      await tester.pumpWidget(
+        AuthServiceScope(
+          service: auth,
+          child: MaterialApp(
+            theme: buildAppTheme(),
+            home: const LoginScreen(),
+            routes: {'/home': (_) => const Scaffold(body: Text('Signed in'))},
+          ),
+        ),
+      );
+      await tester.enterText(
+        find.byKey(const Key('login_email')),
+        'student@example.test',
+      );
+      await tester.enterText(
+        find.byKey(const Key('login_password')),
+        'password',
+      );
+      final checkbox = find.byKey(const Key('keep_signed_in'));
+      await tester.ensureVisible(checkbox);
+      if (!keep) await tester.tap(checkbox);
+      await tester.pump();
+      expect(tester.widget<CheckboxListTile>(checkbox).value, keep);
+      await tester.ensureVisible(find.text('Sign In'));
+      await tester.tap(find.text('Sign In'));
+      await tester.pumpAndSettle();
+      expect(auth.lastKeepSignedIn, keep);
+      expect(find.text('Signed in'), findsOneWidget);
+    });
+  }
   testWidgets('password control, validation and loading remain accessible', (
     tester,
   ) async {
@@ -115,6 +150,12 @@ void main() {
     testWidgets(
       'startup ${online ? 'suppresses initial online notice' : 'retains offline warning'}',
       (tester) async {
+        tester.binding.platformDispatcher.platformBrightnessTestValue = online
+            ? Brightness.dark
+            : Brightness.light;
+        addTearDown(
+          tester.binding.platformDispatcher.clearPlatformBrightnessTestValue,
+        );
         final auth = FakeAuthService();
         addTearDown(auth.dispose);
         await tester.pumpWidget(
@@ -131,9 +172,21 @@ void main() {
           online ? findsNothing : findsOneWidget,
         );
         expect(find.byKey(const Key('splash_waveform')), findsOneWidget);
+        expect(
+          tester.widget<MaterialApp>(find.byType(MaterialApp)).themeMode,
+          ThemeMode.light,
+        );
+        expect(
+          tester.widget<Scaffold>(find.byType(Scaffold).first).backgroundColor,
+          navy,
+        );
         await tester.pump(const Duration(seconds: 1));
         await tester.pumpAndSettle();
         expect(find.byType(OnboardingScreen), findsOneWidget);
+        expect(
+          Theme.of(tester.element(find.byType(OnboardingScreen))).brightness,
+          Brightness.light,
+        );
         await tester.pumpWidget(const SizedBox());
       },
     );

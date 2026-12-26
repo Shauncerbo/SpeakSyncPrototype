@@ -215,6 +215,11 @@ class AppState extends ChangeNotifier {
     notifyListeners();
   }
 
+  Future<void> recordPrivacyAcceptance(String userId, String version) async {
+    if (userId != _activeUserId || userId == AppUserIds.demo) return;
+    await _repository?.recordPrivacyAcceptance(userId, version);
+  }
+
   Future<void> markFirstLoginTutorialCompleted() async {
     final userId = _activeUserId;
     if (userId == null || userId == AppUserIds.demo) return;

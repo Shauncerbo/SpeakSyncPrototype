@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 
 import 'auth_service.dart';
 import 'core/app_theme.dart';
@@ -22,9 +23,16 @@ class _LoginScreenState extends State<LoginScreen> {
 
   bool _isPasswordHidden = true;
   bool _isLoading = false;
+  bool? _keepSignedIn;
 
   AuthService _auth(BuildContext context) =>
       AuthServiceScope.maybeOf(context) ?? const UnavailableAuthService();
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _keepSignedIn ??= _auth(context).keepSignedIn;
+  }
 
   @override
   void dispose() {
@@ -41,8 +49,10 @@ class _LoginScreenState extends State<LoginScreen> {
       final user = await _auth(context).signIn(
         email: _emailController.text.trim(),
         password: _passwordController.text,
+        keepSignedIn: _keepSignedIn ?? true,
       );
       if (!mounted) return;
+      TextInput.finishAutofillContext(shouldSave: _keepSignedIn ?? true);
       if (!user.emailVerified) {
         Navigator.of(context).pushAndRemoveUntil(
           MaterialPageRoute<void>(
@@ -172,6 +182,7 @@ class _LoginScreenState extends State<LoginScreen> {
           const SizedBox(height: 20),
           AuthFormSurface(
             child: AutofillGroup(
+              onDisposeAction: AutofillContextAction.cancel,
               child: Form(
                 key: _formKey,
                 child: Column(
@@ -222,6 +233,17 @@ class _LoginScreenState extends State<LoginScreen> {
                         }
                         return null;
                       },
+                    ),
+                    CheckboxListTile(
+                      key: const Key('keep_signed_in'),
+                      contentPadding: EdgeInsets.zero,
+                      controlAffinity: ListTileControlAffinity.leading,
+                      title: const Text('Keep me signed in'),
+                      value: _keepSignedIn ?? true,
+                      onChanged: _isLoading
+                          ? null
+                          : (value) =>
+                                setState(() => _keepSignedIn = value ?? false),
                     ),
                     Align(
                       alignment: Alignment.centerRight,

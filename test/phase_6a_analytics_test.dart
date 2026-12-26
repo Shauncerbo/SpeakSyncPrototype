@@ -366,7 +366,12 @@ void main() {
     (tester) async {
       await _render(tester, _group([_first()]));
       expect(find.text('Performance Baseline'), findsOneWidget);
-      expect(find.text('61.50 / 100'), findsOneWidget);
+      expect(
+        tester
+            .widget<Text>(find.byKey(const ValueKey('baseline_overall')))
+            .data,
+        '61.50 / 100',
+      );
       expect(find.textContaining('Best Attempt'), findsNothing);
       expect(find.text('Performance Changes'), findsNothing);
       expect(find.text('Performance Insights'), findsNothing);

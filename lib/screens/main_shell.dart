@@ -27,6 +27,7 @@ class _MainShellState extends State<MainShell>
   late final AnimationController _tabAnimation;
   bool _tutorialScheduled = false;
   bool _tutorialVisible = false;
+  ({String owner, String topic, int request})? _detail;
 
   @override
   void initState() {
@@ -79,14 +80,32 @@ class _MainShellState extends State<MainShell>
   @override
   Widget build(BuildContext context) {
     final state = AppStateScope.of(context);
+    if (_detail != null && _detail!.owner != state.activeUserId) {
+      _detail = null;
+    }
     _scheduleFirstLoginTutorial(state);
     final pages = <Widget>[
       HomeScreen(
         onViewProgress: () => _select(MainShell.progressIndex),
+        onViewTopicProgress: (topic) {
+          final owner = state.activeUserId;
+          if (owner == null) return;
+          _detail = (
+            owner: owner,
+            topic: topic,
+            request: (_detail?.request ?? 0) + 1,
+          );
+          _select(MainShell.progressIndex);
+        },
         onViewRehearsals: () => _select(MainShell.rehearsalsIndex),
       ),
       const RehearsalsScreen(),
-      const ProgressScreen(),
+      ProgressScreen(
+        key: ValueKey((state.activeUserId, _detail?.request)),
+        initialTopicKey: _detail?.owner == state.activeUserId
+            ? _detail?.topic
+            : null,
+      ),
       const SettingsScreen(),
     ];
 
@@ -97,88 +116,93 @@ class _MainShellState extends State<MainShell>
           _select(MainShell.homeIndex);
         }
       },
-      child: Scaffold(
-        body: SafeArea(
-          bottom: false,
-          child: state.isLoading
-              ? const Center(
-                  child: AppLoadingIndicator(label: 'Loading your rehearsals'),
-                )
-              : LayoutBuilder(
-                  builder: (context, constraints) => Column(
-                    children: [
-                      if (state.storageError != null)
-                        ConstrainedBox(
-                          constraints: BoxConstraints(
-                            maxHeight: constraints.maxHeight * .5,
-                          ),
-                          child: SingleChildScrollView(
-                            child: MaterialBanner(
-                              content: Text(
-                                state.hasPersistentStorage
-                                    ? 'Some saved data could not be loaded. Try reopening the app or check device storage.'
-                                    : 'Local storage is unavailable. New results are temporary and will not persist after the app closes.',
-                              ),
-                              actions: [
-                                TextButton(
-                                  onPressed: state.clearStorageError,
-                                  child: const Text('Dismiss'),
+      child: AnnotatedRegion(
+        value: lightSystemBars,
+        child: Scaffold(
+          body: SafeArea(
+            bottom: false,
+            child: state.isLoading
+                ? const Center(
+                    child: AppLoadingIndicator(
+                      label: 'Loading your rehearsals',
+                    ),
+                  )
+                : LayoutBuilder(
+                    builder: (context, constraints) => Column(
+                      children: [
+                        if (state.storageError != null)
+                          ConstrainedBox(
+                            constraints: BoxConstraints(
+                              maxHeight: constraints.maxHeight * .5,
+                            ),
+                            child: SingleChildScrollView(
+                              child: MaterialBanner(
+                                content: Text(
+                                  state.hasPersistentStorage
+                                      ? 'Some saved data could not be loaded. Try reopening the app or check device storage.'
+                                      : 'Local storage is unavailable. New results are temporary and will not persist after the app closes.',
                                 ),
+                                actions: [
+                                  TextButton(
+                                    onPressed: state.clearStorageError,
+                                    child: const Text('Dismiss'),
+                                  ),
+                                ],
+                              ),
+                            ),
+                          ),
+                        Expanded(
+                          child: FadeTransition(
+                            opacity: Tween<double>(
+                              begin: .85,
+                              end: 1,
+                            ).animate(_tabAnimation),
+                            child: IndexedStack(
+                              index: _index,
+                              children: [
+                                for (final (index, page) in pages.indexed)
+                                  TickerMode(
+                                    enabled: index == _index,
+                                    child: page,
+                                  ),
                               ],
                             ),
                           ),
                         ),
-                      Expanded(
-                        child: FadeTransition(
-                          opacity: Tween<double>(
-                            begin: .85,
-                            end: 1,
-                          ).animate(_tabAnimation),
-                          child: IndexedStack(
-                            index: _index,
-                            children: [
-                              for (final (index, page) in pages.indexed)
-                                TickerMode(
-                                  enabled: index == _index,
-                                  child: page,
-                                ),
-                            ],
-                          ),
-                        ),
-                      ),
-                    ],
+                      ],
+                    ),
                   ),
-                ),
-        ),
-        bottomNavigationBar: NavigationBar(
-          selectedIndex: _index,
-          animationDuration: MediaQuery.disableAnimationsOf(context)
-              ? Duration.zero
-              : const Duration(milliseconds: 180),
-          indicatorColor: primaryBlue.withValues(alpha: .12),
-          onDestinationSelected: _select,
-          destinations: const [
-            NavigationDestination(
-              icon: Icon(Icons.home_outlined),
-              selectedIcon: Icon(Icons.home_rounded),
-              label: 'Home',
-            ),
-            NavigationDestination(
-              icon: Icon(Icons.history_outlined),
-              selectedIcon: Icon(Icons.history_rounded),
-              label: 'Rehearsals',
-            ),
-            NavigationDestination(
-              icon: Icon(Icons.insights_outlined),
-              selectedIcon: Icon(Icons.insights_rounded),
-              label: 'Progress',
-            ),
-            NavigationDestination(
-              icon: Icon(Icons.settings_outlined),
-              selectedIcon: Icon(Icons.settings_rounded),
-              label: 'Settings',
-            ),
-          ],
+          ),
+          bottomNavigationBar: NavigationBar(
+            selectedIndex: _index,
+            animationDuration: MediaQuery.disableAnimationsOf(context)
+                ? Duration.zero
+                : const Duration(milliseconds: 180),
+            indicatorColor: primaryBlue.withValues(alpha: .12),
+            onDestinationSelected: _select,
+            destinations: const [
+              NavigationDestination(
+                icon: Icon(Icons.home_outlined),
+                selectedIcon: Icon(Icons.home_rounded),
+                label: 'Home',
+              ),
+              NavigationDestination(
+                icon: Icon(Icons.history_outlined),
+                selectedIcon: Icon(Icons.history_rounded),
+                label: 'Rehearsals',
+              ),
+              NavigationDestination(
+                icon: Icon(Icons.insights_outlined),
+                selectedIcon: Icon(Icons.insights_rounded),
+                label: 'Progress',
+              ),
+              NavigationDestination(
+                icon: Icon(Icons.settings_outlined),
+                selectedIcon: Icon(Icons.settings_rounded),
+                label: 'Settings',
+              ),
+            ],
+          ),
         ),
       ),
     );

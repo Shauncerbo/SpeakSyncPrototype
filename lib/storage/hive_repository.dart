@@ -112,6 +112,22 @@ class HiveRepository {
     }
   }
 
+  bool get keepSignedIn =>
+      _metadata.get(StorageMetadataKeys.keepSignedIn, defaultValue: true) ==
+      true;
+
+  Future<void> setKeepSignedIn(bool value) =>
+      _metadata.put(StorageMetadataKeys.keepSignedIn, value);
+
+  Future<void> recordPrivacyAcceptance(String userId, String version) async {
+    _requireId(userId, 'userId');
+    _requireUser(userId);
+    await _metadata.put(StorageMetadataKeys.privacyAcceptance(userId), {
+      'version': version,
+      'acceptedAt': DateTime.now().toUtc().toIso8601String(),
+    });
+  }
+
   Future<void> saveUserProfile(User user) async {
     _requireId(user.userId, 'userId');
     final normalizedEmail = user.email.trim().toLowerCase();

@@ -379,7 +379,7 @@ class _PracticeSetupScreenState extends State<PracticeSetupScreen>
         Text(
           _isRepeatAttempt
               ? 'Your original speech details are locked. Choose the target duration for this attempt.'
-              : 'Tell us what you want to rehearse.',
+              : 'Prepared and Persuasive speeches require a reference script. Impromptu needs no script.',
           style: const TextStyle(color: mutedText),
         ),
         const SizedBox(height: 20),
@@ -656,7 +656,7 @@ class _PracticeSetupScreenState extends State<PracticeSetupScreen>
         icon: Icons.info_outline,
         title: 'Final report',
         message:
-            'Turning off live feedback does not turn off your selected final measurements. Live speech feedback requires internet.',
+            'Live feedback is optional. Turning it off keeps your selected final measurements. Internet is required to start and to transcribe your speech.',
       ),
     ],
   );
@@ -1019,7 +1019,7 @@ class _DeviceCheckScreenState extends State<DeviceCheckScreen> {
                   icon: Icons.volume_down_outlined,
                   title: 'Ambient noise check',
                   message:
-                      'The camera preview will automatically check background noise before you start recording.',
+                      "Tap Continue to preview. Check framing and background noise, then tap I'm Ready for the countdown.",
                 ),
                 if (_cameraAvailable == false ||
                     _microphoneAvailable == false) ...[
@@ -1189,6 +1189,7 @@ double _cameraFrameWidth(BuildContext context) {
 
 class _ReadinessCard extends StatelessWidget {
   const _ReadinessCard({
+    required this.readyFocus,
     required this.busy,
     required this.starting,
     required this.onReady,
@@ -1205,6 +1206,7 @@ class _ReadinessCard extends StatelessWidget {
   final bool busy;
   final bool starting;
   final VoidCallback onReady;
+  final FocusNode readyFocus;
   final VoidCallback onDeviceCheck;
   final bool noiseChecking;
   final AmbientNoiseResult? noiseResult;
@@ -1290,6 +1292,7 @@ class _ReadinessCard extends StatelessWidget {
           const SizedBox(height: 16),
           FilledButton.icon(
             key: const Key('ready_rehearsal'),
+            focusNode: readyFocus,
             onPressed: busy || !_devicesReady ? null : onReady,
             style: FilledButton.styleFrom(
               backgroundColor: cyanAccent,
@@ -1480,6 +1483,25 @@ class _RehearsalScreenState extends State<RehearsalScreen> {
   Timer? _alertTimer;
   Timer? _performanceAlertTimer;
   Timer? _countdownTimer;
+  final _readyFocus = FocusNode(debugLabel: 'Rehearsal ready');
+  final _cancelFocus = FocusNode(debugLabel: 'Cancel countdown');
+  final _micFocus = FocusNode(debugLabel: 'Rehearsal microphone');
+
+  void _focusAfterLayout(FocusNode node) {
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted ||
+          _leaving ||
+          _ending ||
+          node.context == null ||
+          !node.canRequestFocus ||
+          ModalRoute.isCurrentOf(context) != true) {
+        return;
+      }
+      node.requestFocus();
+      unawaited(Scrollable.ensureVisible(node.context!, alignment: .5));
+    });
+  }
+
   int? _countdown;
   bool _hasStarted = false;
   bool _starting = false;
@@ -1501,6 +1523,8 @@ class _RehearsalScreenState extends State<RehearsalScreen> {
   bool _cameraReady = false;
   bool _microphoneEnabled = true;
   bool _speechAudioIncomplete = false;
+  bool _noticePendingResume = false;
+  DialogRoute<bool>? _muteWarning;
   bool _cameraEnabled = true;
   bool _transcribing = false;
   CameraController? _cameraController;
@@ -1621,7 +1645,12 @@ class _RehearsalScreenState extends State<RehearsalScreen> {
         if (_hasStarted) {
           // Background audio continuity is platform-dependent; do not rank a
           // potentially incomplete capture as a complete speech measurement.
-          if (!_ending && !_paused) _speechAudioIncomplete = true;
+          if (!_ending && !_paused) {
+            // A live region first inserted in the background can be missed.
+            // Deferring only its presentation also avoids replaying a prior mute.
+            if (!_speechAudioIncomplete) _noticePendingResume = true;
+            setState(() => _speechAudioIncomplete = true);
+          }
           unawaited(_disableScreenAwake());
           unawaited(_stopPostureAnalysis(closeLandmarker: false));
         }
@@ -1631,6 +1660,7 @@ class _RehearsalScreenState extends State<RehearsalScreen> {
       },
       onResume: () {
         _previewInForeground = true;
+        if (_noticePendingResume) setState(() => _noticePendingResume = false);
         if (_hasStarted && !_ending) {
           unawaited(_enableScreenAwake());
           unawaited(_startPostureAnalysis());
@@ -1702,6 +1732,7 @@ class _RehearsalScreenState extends State<RehearsalScreen> {
   }
 
   void _cancelCountdown({bool resumeNoise = true}) {
+    final wasCounting = _countdown != null;
     _readinessGeneration++;
     _countdownTimer?.cancel();
     if (mounted) {
@@ -1710,6 +1741,7 @@ class _RehearsalScreenState extends State<RehearsalScreen> {
         _checkingReadiness = false;
       });
     }
+    if (wasCounting) _focusAfterLayout(_readyFocus);
     if (resumeNoise) unawaited(_resumeAmbientNoise());
   }
 
@@ -1783,6 +1815,7 @@ class _RehearsalScreenState extends State<RehearsalScreen> {
       return;
     }
     setState(() => _countdown = 3);
+    _focusAfterLayout(_cancelFocus);
     // Load the existing models during the countdown, without starting the
     // image stream or counting any rehearsal/analysis time yet.
     final setup = AppStateScope.of(context, listen: false).currentSetup;
@@ -1821,6 +1854,7 @@ class _RehearsalScreenState extends State<RehearsalScreen> {
         _recording = false;
         _hasStarted = false;
       });
+      _focusAfterLayout(_readyFocus);
       unawaited(_resumeAmbientNoise());
       return;
     }
@@ -1830,6 +1864,7 @@ class _RehearsalScreenState extends State<RehearsalScreen> {
       _hasStarted = true;
       _starting = false;
     });
+    _focusAfterLayout(_micFocus);
     unawaited(_enableScreenAwake());
     unawaited(_startPostureAnalysis());
     _timer = Timer.periodic(
@@ -2389,6 +2424,7 @@ class _RehearsalScreenState extends State<RehearsalScreen> {
 
   void _resetPostureSession() {
     _speechAudioIncomplete = false;
+    _noticePendingResume = false;
     _invalidPoseSamples = 0;
     _invalidFaceSamples = 0;
     _skippedVisualFrames = 0;
@@ -2620,7 +2656,44 @@ class _RehearsalScreenState extends State<RehearsalScreen> {
     setState(() => _changingMicrophone = true);
     try {
       await _audioStartFuture;
-      if (!mounted) return;
+      if (!mounted || _ending || !_hasStarted || _restarting) return;
+      if (_microphoneEnabled && _audioRecorder.hasStarted) {
+        // Keep capturing until explicit confirmation. Never pause the clock
+        // or audio merely because the student opened this dialog.
+        final route = DialogRoute<bool>(
+          context: context,
+          builder: (dialogContext) => AlertDialog(
+            scrollable: true,
+            title: const Text('Mute microphone?'),
+            content: const Text(
+              'The timer will continue. Muting makes this recording incomplete. '
+              'Pace, filler and overall scores will be unavailable, even after unmuting. '
+              'Use Restart for a complete recording.',
+            ),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.pop(dialogContext, false),
+                child: const Text('Keep recording'),
+              ),
+              FilledButton(
+                key: const Key('confirm_mute'),
+                onPressed: () => Navigator.pop(dialogContext, true),
+                child: const Text('Mute'),
+              ),
+            ],
+          ),
+        );
+        _muteWarning = route;
+        final confirmed = await Navigator.of(context).push(route);
+        _muteWarning = null;
+        if (!mounted ||
+            confirmed != true ||
+            _ending ||
+            _restarting ||
+            !_hasStarted) {
+          return;
+        }
+      }
       await _changeMicrophone();
     } finally {
       if (mounted) setState(() => _changingMicrophone = false);
@@ -2691,6 +2764,7 @@ class _RehearsalScreenState extends State<RehearsalScreen> {
       final confirm = await showDialog<bool>(
         context: context,
         builder: (context) => AlertDialog(
+          scrollable: true,
           title: const Text('Restart Session'),
           content: const Text(
             'Are you sure you want to restart? Your current progress will be lost.',
@@ -2845,6 +2919,7 @@ class _RehearsalScreenState extends State<RehearsalScreen> {
     final shouldEnd = await showDialog<bool>(
       context: context,
       builder: (context) => AlertDialog(
+        scrollable: true,
         title: const Text('End rehearsal?'),
         content: const Text('Are you sure you want to end this rehearsal?'),
         actions: [
@@ -2869,7 +2944,12 @@ class _RehearsalScreenState extends State<RehearsalScreen> {
 
   Future<void> _finishRehearsal() async {
     if (!_hasStarted || _ending) return;
-    _ending = true;
+    setState(() => _ending = true);
+    // The duration limit may be reached while the mute prompt is open.
+    final prompt = _muteWarning;
+    if (prompt != null && prompt.isActive) {
+      prompt.navigator?.removeRoute(prompt);
+    }
     // Releasing the platform wake lock must not delay report generation.
     unawaited(_disableScreenAwake());
     _microphoneLevel.value = 0;
@@ -2958,12 +3038,13 @@ class _RehearsalScreenState extends State<RehearsalScreen> {
       }
       transcript = recognized;
     } on AudioRecordingException catch (error) {
-      transcriptionError = error.message;
+      transcriptionError =
+          '${error.message} Check microphone access and close other recording apps before starting a new rehearsal.';
     } on TranscriptionException catch (error) {
-      transcriptionError = error.message;
+      transcriptionError = transcriptionRecoveryMessage(error);
     } catch (_) {
       transcriptionError =
-          'Transcription failed. The rehearsal report can still continue.';
+          'Transcription failed. Check your connection before starting a new rehearsal.';
     } finally {
       await _stopLiveFillerFeedback();
       await _audioRecorder.deleteTemporaryFile(audioPath);
@@ -3146,6 +3227,9 @@ class _RehearsalScreenState extends State<RehearsalScreen> {
     _alertTimer?.cancel();
     _performanceAlertTimer?.cancel();
     _countdownTimer?.cancel();
+    _readyFocus.dispose();
+    _cancelFocus.dispose();
+    _micFocus.dispose();
     _readinessLifecycle?.dispose();
     _noiseRefreshTimer?.cancel();
     _levelSubscription?.cancel();
@@ -3179,7 +3263,14 @@ class _RehearsalScreenState extends State<RehearsalScreen> {
   }
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context) => AnnotatedRegion(
+    // Cover the bottom controls as well as the camera app bar. Popping the
+    // route restores the underlying screen's light system-bar annotation.
+    value: darkSystemBars,
+    child: _buildCameraStage(context),
+  );
+
+  Widget _buildCameraStage(BuildContext context) {
     final setup = AppStateScope.of(context).currentSetup!;
     final displayedSeconds = _remainingSeconds;
     final minutes = (displayedSeconds ~/ 60).toString().padLeft(2, '0');
@@ -3213,6 +3304,23 @@ class _RehearsalScreenState extends State<RehearsalScreen> {
               ? 'Analyzing recent speech'
               : '${_livePaceWpm!.toStringAsFixed(0)} WPM recent average')
         : 'Live pace is off; final WPM uses your full transcript';
+    const interruptionNotice =
+        'Recording Incomplete · Restart for a complete recording.';
+    final screen = MediaQuery.sizeOf(context);
+    final largeText = MediaQuery.textScalerOf(context).scale(14) > 18.2;
+    final shortViewport = screen.height <= 360 && largeText;
+    final processing = _ending || _transcribing;
+    final covered = _countdown != null || processing;
+    // Keep the preview mounted while isolating all three Scaffold slots.
+    // A painted scrim alone does not block keyboard or accessibility actions.
+    Widget background(Widget child) => ExcludeFocus(
+      excluding: covered,
+      child: ExcludeSemantics(
+        excluding: covered,
+        child: AbsorbPointer(absorbing: covered, child: child),
+      ),
+    );
+
     return PopScope(
       canPop: !_hasStarted,
       onPopInvokedWithResult: (didPop, result) {
@@ -3234,71 +3342,80 @@ class _RehearsalScreenState extends State<RehearsalScreen> {
               : 64,
           automaticallyImplyLeading: false,
           leading: !_hasStarted
-              ? IconButton(
-                  key: const Key('leave_readiness'),
-                  tooltip: 'Back to device check',
-                  onPressed: _leavePreview,
-                  icon: const Icon(Icons.arrow_back_rounded),
+              ? background(
+                  IconButton(
+                    key: const Key('leave_readiness'),
+                    tooltip: 'Back to device check',
+                    onPressed: _leavePreview,
+                    icon: const Icon(Icons.arrow_back_rounded),
+                  ),
                 )
               : null,
-          title: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(
-                _hasStarted ? 'Rehearsal' : 'Camera Preview',
-                style: const TextStyle(fontSize: 13, color: Color(0xFF9EB1C7)),
-              ),
-              Text(
-                setup.speechTitle,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: const TextStyle(
-                  fontSize: 18,
-                  fontWeight: FontWeight.w800,
+          title: background(
+            Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  _hasStarted ? 'Rehearsal' : 'Camera Preview',
+                  style: const TextStyle(
+                    fontSize: 13,
+                    color: Color(0xFF9EB1C7),
+                  ),
                 ),
-              ),
-            ],
+                Text(
+                  setup.speechTitle,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(
+                    fontSize: 18,
+                    fontWeight: FontWeight.w800,
+                  ),
+                ),
+              ],
+            ),
           ),
           actions: [
             if (_hasStarted)
-              Padding(
-                padding: const EdgeInsets.only(right: 16),
-                child: Center(
-                  child: Container(
-                    constraints: const BoxConstraints(maxWidth: 116),
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 12,
-                      vertical: 5,
-                    ),
-                    decoration: BoxDecoration(
-                      color: Colors.white.withValues(alpha: .09),
-                      borderRadius: BorderRadius.circular(12),
-                    ),
-                    child: FittedBox(
-                      fit: BoxFit.scaleDown,
-                      child: Column(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          Text(
-                            _targetDurationSeconds == null
-                                ? 'Elapsed'
-                                : 'Time left',
-                            style: const TextStyle(
-                              color: Colors.white70,
-                              fontSize: 11,
+              background(
+                Padding(
+                  padding: const EdgeInsets.only(right: 16),
+                  child: Center(
+                    child: Container(
+                      constraints: const BoxConstraints(maxWidth: 116),
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 12,
+                        vertical: 5,
+                      ),
+                      decoration: BoxDecoration(
+                        color: Colors.white.withValues(alpha: .09),
+                        borderRadius: BorderRadius.circular(12),
+                      ),
+                      child: FittedBox(
+                        fit: BoxFit.scaleDown,
+                        child: Column(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Text(
+                              _targetDurationSeconds == null
+                                  ? 'Elapsed'
+                                  : 'Time left',
+                              style: const TextStyle(
+                                color: Colors.white70,
+                                fontSize: 11,
+                              ),
                             ),
-                          ),
-                          Text(
-                            '$minutes:$seconds',
-                            key: const Key('rehearsal_timer'),
-                            style: const TextStyle(
-                              color: cyanAccent,
-                              fontSize: 21,
-                              fontWeight: FontWeight.w800,
-                              fontFeatures: [FontFeature.tabularFigures()],
+                            Text(
+                              '$minutes:$seconds',
+                              key: const Key('rehearsal_timer'),
+                              style: const TextStyle(
+                                color: cyanAccent,
+                                fontSize: 21,
+                                fontWeight: FontWeight.w800,
+                                fontFeatures: [FontFeature.tabularFigures()],
+                              ),
                             ),
-                          ),
-                        ],
+                          ],
+                        ),
                       ),
                     ),
                   ),
@@ -3308,90 +3425,118 @@ class _RehearsalScreenState extends State<RehearsalScreen> {
         ),
         bottomNavigationBar: !_hasStarted
             ? null
-            : Material(
-                color: navy,
-                child: SafeArea(
-                  top: false,
-                  child: Align(
-                    heightFactor: 1,
-                    child: ConstrainedBox(
-                      constraints: const BoxConstraints(maxWidth: 760),
-                      child: Padding(
-                        padding: const EdgeInsets.fromLTRB(16, 6, 16, 8),
-                        child: LayoutBuilder(
-                          builder: (context, constraints) {
-                            final media = _MediaControls(
-                              microphoneEnabled: _microphoneEnabled,
-                              cameraEnabled: _cameraEnabled,
-                              onMicrophonePressed:
-                                  _changingMicrophone || _ending || _restarting
-                                  ? null
-                                  : _toggleMicrophone,
-                              onCameraPressed: _ending || _restarting
-                                  ? null
-                                  : _toggleCamera,
-                            );
-                            final actions = Row(
-                              children: [
-                                Expanded(
-                                  child: OutlinedButton.icon(
-                                    key: const Key('restart_session'),
-                                    style: OutlinedButton.styleFrom(
-                                      foregroundColor: Colors.white,
-                                      side: const BorderSide(
-                                        color: Color(0xFF57718C),
+            : background(
+                Material(
+                  color: navy,
+                  child: SafeArea(
+                    top: false,
+                    child: Align(
+                      heightFactor: 1,
+                      child: ConstrainedBox(
+                        constraints: const BoxConstraints(maxWidth: 760),
+                        child: Padding(
+                          padding: const EdgeInsets.fromLTRB(16, 6, 16, 8),
+                          child: LayoutBuilder(
+                            builder: (context, constraints) {
+                              final media = _MediaControls(
+                                microphoneFocus: _micFocus,
+                                microphoneEnabled: _microphoneEnabled,
+                                cameraEnabled: _cameraEnabled,
+                                onMicrophonePressed:
+                                    _changingMicrophone ||
+                                        _ending ||
+                                        _restarting
+                                    ? null
+                                    : _toggleMicrophone,
+                                onCameraPressed: _ending || _restarting
+                                    ? null
+                                    : _toggleCamera,
+                              );
+                              // Keep the fixed controls from consuming the space
+                              // needed for the recording-interruption instruction.
+                              final compact =
+                                  largeText && constraints.maxWidth < 560;
+                              final actions = Row(
+                                children: [
+                                  Expanded(
+                                    child: OutlinedButton.icon(
+                                      key: const Key('restart_session'),
+                                      style: OutlinedButton.styleFrom(
+                                        padding: compact
+                                            ? const EdgeInsets.symmetric(
+                                                horizontal: 4,
+                                                vertical: 6,
+                                              )
+                                            : null,
+                                        foregroundColor: Colors.white,
+                                        side: const BorderSide(
+                                          color: Color(0xFF57718C),
+                                        ),
+                                      ),
+                                      onPressed:
+                                          _restarting ||
+                                              _ending ||
+                                              _changingMicrophone
+                                          ? null
+                                          : _confirmRestart,
+                                      icon: compact
+                                          ? null
+                                          : const Icon(Icons.refresh_rounded),
+                                      label: Text(
+                                        _restarting
+                                            ? 'Restarting...'
+                                            : 'Restart',
                                       ),
                                     ),
-                                    onPressed:
-                                        _restarting ||
-                                            _ending ||
-                                            _changingMicrophone
-                                        ? null
-                                        : _confirmRestart,
-                                    icon: const Icon(Icons.refresh_rounded),
-                                    label: Text(
-                                      _restarting ? 'Restarting...' : 'Restart',
+                                  ),
+                                  const SizedBox(width: 12),
+                                  Expanded(
+                                    child: FilledButton.icon(
+                                      key: const Key('end_session'),
+                                      style: FilledButton.styleFrom(
+                                        padding: compact
+                                            ? const EdgeInsets.symmetric(
+                                                horizontal: 4,
+                                                vertical: 6,
+                                              )
+                                            : null,
+                                        backgroundColor: errorRed,
+                                      ),
+                                      onPressed:
+                                          _restarting ||
+                                              _ending ||
+                                              _changingMicrophone
+                                          ? null
+                                          : _confirmEnd,
+                                      icon: compact
+                                          ? null
+                                          : const Icon(Icons.stop_rounded),
+                                      label: const Text('End Session'),
                                     ),
                                   ),
-                                ),
-                                const SizedBox(width: 12),
-                                Expanded(
-                                  child: FilledButton.icon(
-                                    key: const Key('end_session'),
-                                    style: FilledButton.styleFrom(
-                                      backgroundColor: errorRed,
-                                    ),
-                                    onPressed:
-                                        _restarting ||
-                                            _ending ||
-                                            _changingMicrophone
-                                        ? null
-                                        : _confirmEnd,
-                                    icon: const Icon(Icons.stop_rounded),
-                                    label: const Text('End Session'),
-                                  ),
-                                ),
-                              ],
-                            );
-                            return constraints.maxWidth >= 560 &&
-                                    MediaQuery.textScalerOf(context).scale(1) <=
-                                        1.3
-                                ? Row(
-                                    children: [
-                                      media,
-                                      const SizedBox(width: 16),
-                                      Expanded(child: actions),
-                                    ],
-                                  )
-                                : Column(
-                                    mainAxisSize: MainAxisSize.min,
-                                    children: [
-                                      media,
-                                      const SizedBox(height: 6),
-                                      actions,
-                                    ],
-                                  );
-                          },
+                                ],
+                              );
+                              return (constraints.maxWidth >= 560 &&
+                                          !largeText) ||
+                                      (constraints.maxWidth >= 460 &&
+                                          shortViewport)
+                                  ? Row(
+                                      children: [
+                                        media,
+                                        const SizedBox(width: 16),
+                                        Expanded(child: actions),
+                                      ],
+                                    )
+                                  : Column(
+                                      mainAxisSize: MainAxisSize.min,
+                                      children: [
+                                        media,
+                                        const SizedBox(height: 6),
+                                        actions,
+                                      ],
+                                    );
+                            },
+                          ),
                         ),
                       ),
                     ),
@@ -3400,392 +3545,502 @@ class _RehearsalScreenState extends State<RehearsalScreen> {
               ),
         body: Stack(
           children: [
-            SafeArea(
-              child: LayoutBuilder(
-                builder: (context, viewport) {
-                  final aspectRatio =
-                      MediaQuery.orientationOf(context) == Orientation.landscape
-                      ? 16 / 9
-                      : 9 / 16;
-                  // Fit the preview above the fixed controls when there is room.
-                  // Very short viewports remain scrollable to preserve legibility.
-                  final previewWidth = _hasStarted
-                      ? ((viewport.maxHeight - 68).clamp(
-                                  220.0,
-                                  double.infinity,
-                                ) *
-                                aspectRatio)
-                            .clamp(200.0, _cameraFrameWidth(context))
-                            .toDouble()
-                      : _cameraFrameWidth(context);
-                  return SingleChildScrollView(
-                    child: PageFrame(
-                      maxWidth: 760,
-                      child: Column(
-                        children: [
-                          Center(
-                            child: ConstrainedBox(
-                              constraints: BoxConstraints(
-                                maxWidth: previewWidth,
-                              ),
-                              child: Stack(
-                                clipBehavior: Clip.none,
-                                alignment: Alignment.bottomCenter,
-                                children: [
-                                  Padding(
-                                    padding: const EdgeInsets.only(bottom: 28),
-                                    child: _CameraStage(
-                                      controller: _cameraController,
-                                      cameraReady: _cameraReady,
-                                      cameraEnabled: _cameraEnabled,
-                                      cameraStatus: _cameraStatus,
-                                      recording:
-                                          _hasStarted &&
-                                          _recording &&
-                                          !_restarting &&
-                                          !_ending,
-                                      showFramingGuide:
-                                          !_hasStarted ||
-                                          setup.monitorBodyLanguage,
-                                      feedback: LiveFeedbackOverlay(
-                                        enabled:
-                                            !_ending &&
-                                            !_paused &&
-                                            !_restarting &&
-                                            (!_hasStarted ||
-                                                setup.enableLiveFeedback),
-                                        visualEnabled:
-                                            _hasStarted && _cameraEnabled,
-                                        monitorBodyLanguage:
-                                            setup.monitorBodyLanguage,
-                                        monitorCameraAttention:
-                                            setup.monitorCameraAttention,
-                                        faceWarning: _faceWarning,
-                                        faceMissingWarning: _faceMissingWarning,
-                                        postureWarning: _postureWarning,
-                                        framingWarning: _framingWarning,
-                                        systemMessage: _alert,
-                                        systemColor: _alertColor,
-                                        systemIcon: _alertIcon,
-                                        temporaryMessage: _performanceAlert,
-                                        temporaryColor: warningOrange,
-                                        temporaryIcon:
-                                            Icons.chat_bubble_outline_rounded,
-                                      ),
-                                    ),
-                                  ),
-                                  if (_hasStarted)
-                                    Positioned(
-                                      left: 12,
-                                      right: 12,
-                                      bottom: 48,
-                                      child: Align(
-                                        alignment: Alignment.centerLeft,
-                                        child: FittedBox(
-                                          fit: BoxFit.scaleDown,
-                                          child: ValueListenableBuilder<double>(
-                                            valueListenable: _microphoneLevel,
-                                            builder: (context, level, child) =>
-                                                _MicrophoneLevelIndicator(
-                                                  enabled:
-                                                      _microphoneEnabled &&
-                                                      _audioRecorder
-                                                          .hasStarted &&
-                                                      !_ending,
-                                                  level: level,
-                                                ),
-                                          ),
-                                        ),
-                                      ),
-                                    ),
-                                ],
-                              ),
+            background(
+              Column(
+                children: [
+                  if (_hasStarted &&
+                      _speechAudioIncomplete &&
+                      !_noticePendingResume)
+                    Semantics(
+                      // A stable live region exists only from the first interruption
+                      // until restart. Frame updates do not change its label.
+                      container: true,
+                      liveRegion: true,
+                      excludeSemantics: true,
+                      label: interruptionNotice,
+                      child: Material(
+                        color: const Color(0xFF603300),
+                        child: SafeArea(
+                          top: false,
+                          bottom: false,
+                          child: Padding(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 12,
+                              vertical: 6,
                             ),
-                          ),
-                          if (!_hasStarted) ...[
-                            _ReadinessCard(
-                              busy:
-                                  _starting ||
-                                  _checkingReadiness ||
-                                  _countdown != null,
-                              starting: _starting,
-                              noiseChecking: _noiseChecking,
-                              noiseResult: _noiseResult,
-                              enforceDeviceReadiness:
-                                  widget.enforceDeviceReadiness,
-                              cameraReady: _cameraReady,
-                              cameraStatus: _cameraStatus,
-                              onRetryCamera: () => unawaited(_retryCamera()),
-                              onOpenSettings: () =>
-                                  unawaited(openAppSettings()),
-                              onReady: _beginCountdown,
-                              onDeviceCheck: () async {
-                                final generation = ++_readinessGeneration;
-                                setState(() => _checkingReadiness = true);
-                                await _stopAmbientNoise();
-                                if (!context.mounted ||
-                                    _leaving ||
-                                    generation != _readinessGeneration) {
-                                  return;
-                                }
-                                await Navigator.of(context).push(
-                                  _practiceReadinessRoute(
-                                    context,
-                                    (_) => const DeviceCheckScreen(
-                                      returnToPreview: true,
-                                    ),
-                                  ),
-                                );
-                                if (mounted && !_leaving) {
-                                  setState(() => _checkingReadiness = false);
-                                  unawaited(_resumeAmbientNoise());
-                                }
-                              },
-                            ),
-                          ],
-                          if (_hasStarted) ...[
-                            const SizedBox(height: 14),
-                            const Align(
-                              alignment: Alignment.centerLeft,
-                              child: Text(
-                                'Monitoring',
-                                style: TextStyle(
-                                  color: Colors.white,
-                                  fontSize: 16,
-                                  fontWeight: FontWeight.w800,
-                                ),
-                              ),
-                            ),
-                            const SizedBox(height: 4),
-                            Text(
-                              setup.enableLiveFeedback
-                                  ? 'Live estimates · final results use the completed rehearsal'
-                                  : 'Live alerts off · final monitoring follows your settings',
-                              style: const TextStyle(
-                                color: Colors.white70,
-                                fontSize: 12,
-                              ),
-                            ),
-                            const SizedBox(height: 10),
-                            ResponsiveCardGrid(
-                              spacing: 10,
+                            child: Row(
                               children: [
-                                _LiveMetric(
-                                  key: const Key('live_pace_metric'),
-                                  label: 'Speaking Pace',
-                                  value: paceValue,
-                                  icon: Icons.speed_rounded,
-                                  good: paceIsGood,
-                                  enabled:
-                                      livePaceEnabled && _livePaceLabel != null,
-                                  description: paceDescription,
+                                const Icon(
+                                  Icons.warning_amber_rounded,
+                                  color: Colors.white,
                                 ),
-                                ValueListenableBuilder<String>(
-                                  valueListenable: _postureStatus,
-                                  builder: (context, posture, child) =>
-                                      _LiveMetric(
-                                        label: 'Posture',
-                                        value: setup.monitorBodyLanguage
-                                            ? posture
-                                            : 'Off',
-                                        icon: Icons.accessibility_new_rounded,
-                                        good: posture == 'Good',
-                                        enabled: setup.monitorBodyLanguage,
-                                        description: switch (posture) {
-                                          'Good' => 'Upper body is steady',
-                                          'Adjust' => 'Straighten your posture',
-                                          'Unavailable' =>
-                                            'Posture analysis is unavailable',
-                                          _ =>
-                                            'Keep shoulders and hips visible',
-                                        },
-                                      ),
-                                ),
-                                ValueListenableBuilder<CameraFramingState>(
-                                  valueListenable: _cameraFramingStatus,
-                                  builder: (context, framing, child) =>
-                                      _LiveMetric(
-                                        key: const Key(
-                                          'camera_position_metric',
-                                        ),
-                                        label: 'Camera Position',
-                                        value: setup.monitorBodyLanguage
-                                            ? cameraFramingLabel(framing)
-                                            : 'Off',
-                                        icon: Icons.fit_screen_rounded,
-                                        good:
-                                            framing ==
-                                            CameraFramingState.proper,
-                                        enabled: setup.monitorBodyLanguage,
-                                        description: switch (framing) {
-                                          CameraFramingState.tooClose =>
-                                            'Move slightly farther away',
-                                          CameraFramingState.proper =>
-                                            'Upper body is framed well',
-                                          CameraFramingState.tooFar =>
-                                            'Move slightly closer',
-                                          CameraFramingState.unavailable =>
-                                            'Keep shoulders and hips visible',
-                                        },
-                                      ),
-                                ),
-                                ValueListenableBuilder<FaceAttentionState>(
-                                  valueListenable: _faceStatus,
-                                  builder: (context, face, child) => _LiveMetric(
-                                    key: const Key('camera_attention_metric'),
-                                    label: 'Head Direction',
-                                    value: setup.monitorCameraAttention
-                                        ? faceAttentionLabel(face)
-                                        : 'Off',
-                                    icon: Icons.center_focus_strong,
-                                    good:
-                                        face == FaceAttentionState.facingCamera,
-                                    enabled:
-                                        setup.monitorCameraAttention &&
-                                        face != FaceAttentionState.unavailable,
-                                    description:
-                                        'Estimated head orientation, not eye contact',
+                                const SizedBox(width: 8),
+                                Expanded(
+                                  child: Text(
+                                    shortViewport
+                                        ? 'Incomplete audio. Restart.'
+                                        : interruptionNotice,
+                                    key: const Key(
+                                      'recording_incomplete_status',
+                                    ),
+                                    style: const TextStyle(
+                                      color: Colors.white,
+                                      fontWeight: FontWeight.w700,
+                                      fontSize: 13,
+                                    ),
                                   ),
-                                ),
-                                _LiveMetric(
-                                  key: const Key('filler_metric'),
-                                  label: 'Fillers Detected',
-                                  value: setup.monitorFillers
-                                      ? 'After session'
-                                      : 'Off',
-                                  icon: Icons.chat_bubble_outline,
-                                  good: false,
-                                  enabled: setup.monitorFillers,
-                                  description:
-                                      'Final totals use your full transcript',
                                 ),
                               ],
                             ),
-                          ],
-                        ],
+                          ),
+                        ),
                       ),
                     ),
-                  );
-                },
+                  Expanded(
+                    child: SafeArea(
+                      child: LayoutBuilder(
+                        builder: (context, viewport) {
+                          final aspectRatio =
+                              MediaQuery.orientationOf(context) ==
+                                  Orientation.landscape
+                              ? 16 / 9
+                              : 9 / 16;
+                          // Fit the preview above the fixed controls when there is room.
+                          // Very short viewports remain scrollable to preserve legibility.
+                          final previewWidth = _hasStarted
+                              ? ((viewport.maxHeight - 68).clamp(
+                                          220.0,
+                                          double.infinity,
+                                        ) *
+                                        aspectRatio)
+                                    .clamp(200.0, _cameraFrameWidth(context))
+                                    .toDouble()
+                              : _cameraFrameWidth(context);
+                          return SingleChildScrollView(
+                            child: PageFrame(
+                              maxWidth: 760,
+                              child: Column(
+                                children: [
+                                  Center(
+                                    child: ConstrainedBox(
+                                      constraints: BoxConstraints(
+                                        maxWidth: previewWidth,
+                                      ),
+                                      child: Stack(
+                                        clipBehavior: Clip.none,
+                                        alignment: Alignment.bottomCenter,
+                                        children: [
+                                          Padding(
+                                            padding: const EdgeInsets.only(
+                                              bottom: 28,
+                                            ),
+                                            child: _CameraStage(
+                                              controller: _cameraController,
+                                              cameraReady: _cameraReady,
+                                              cameraEnabled: _cameraEnabled,
+                                              cameraStatus: _cameraStatus,
+                                              recording:
+                                                  _hasStarted &&
+                                                  _recording &&
+                                                  !_restarting &&
+                                                  !_ending,
+                                              showFramingGuide:
+                                                  !_hasStarted ||
+                                                  setup.monitorBodyLanguage,
+                                              feedback: LiveFeedbackOverlay(
+                                                enabled:
+                                                    !_ending &&
+                                                    !_paused &&
+                                                    !_restarting &&
+                                                    (!_hasStarted ||
+                                                        setup
+                                                            .enableLiveFeedback),
+                                                visualEnabled:
+                                                    _hasStarted &&
+                                                    _cameraEnabled,
+                                                monitorBodyLanguage:
+                                                    setup.monitorBodyLanguage,
+                                                monitorCameraAttention: setup
+                                                    .monitorCameraAttention,
+                                                faceWarning: _faceWarning,
+                                                faceMissingWarning:
+                                                    _faceMissingWarning,
+                                                postureWarning: _postureWarning,
+                                                framingWarning: _framingWarning,
+                                                systemMessage: _alert,
+                                                systemColor: _alertColor,
+                                                systemIcon: _alertIcon,
+                                                temporaryMessage:
+                                                    _performanceAlert,
+                                                temporaryColor: warningOrange,
+                                                temporaryIcon: Icons
+                                                    .chat_bubble_outline_rounded,
+                                              ),
+                                            ),
+                                          ),
+                                          if (_hasStarted)
+                                            Positioned(
+                                              left: 12,
+                                              right: 12,
+                                              bottom: 48,
+                                              child: Align(
+                                                alignment: Alignment.centerLeft,
+                                                child: FittedBox(
+                                                  fit: BoxFit.scaleDown,
+                                                  child: ValueListenableBuilder<double>(
+                                                    valueListenable:
+                                                        _microphoneLevel,
+                                                    builder:
+                                                        (
+                                                          context,
+                                                          level,
+                                                          child,
+                                                        ) => _MicrophoneLevelIndicator(
+                                                          enabled:
+                                                              _microphoneEnabled &&
+                                                              _audioRecorder
+                                                                  .hasStarted &&
+                                                              !_ending,
+                                                          level: level,
+                                                        ),
+                                                  ),
+                                                ),
+                                              ),
+                                            ),
+                                        ],
+                                      ),
+                                    ),
+                                  ),
+                                  if (!_hasStarted) ...[
+                                    _ReadinessCard(
+                                      readyFocus: _readyFocus,
+                                      busy:
+                                          _starting ||
+                                          _checkingReadiness ||
+                                          _countdown != null,
+                                      starting: _starting,
+                                      noiseChecking: _noiseChecking,
+                                      noiseResult: _noiseResult,
+                                      enforceDeviceReadiness:
+                                          widget.enforceDeviceReadiness,
+                                      cameraReady: _cameraReady,
+                                      cameraStatus: _cameraStatus,
+                                      onRetryCamera: () =>
+                                          unawaited(_retryCamera()),
+                                      onOpenSettings: () =>
+                                          unawaited(openAppSettings()),
+                                      onReady: _beginCountdown,
+                                      onDeviceCheck: () async {
+                                        final generation =
+                                            ++_readinessGeneration;
+                                        setState(
+                                          () => _checkingReadiness = true,
+                                        );
+                                        await _stopAmbientNoise();
+                                        if (!context.mounted ||
+                                            _leaving ||
+                                            generation !=
+                                                _readinessGeneration) {
+                                          return;
+                                        }
+                                        await Navigator.of(context).push(
+                                          _practiceReadinessRoute(
+                                            context,
+                                            (_) => const DeviceCheckScreen(
+                                              returnToPreview: true,
+                                            ),
+                                          ),
+                                        );
+                                        if (mounted && !_leaving) {
+                                          setState(
+                                            () => _checkingReadiness = false,
+                                          );
+                                          unawaited(_resumeAmbientNoise());
+                                        }
+                                      },
+                                    ),
+                                  ],
+                                  if (_hasStarted) ...[
+                                    const SizedBox(height: 14),
+                                    const Align(
+                                      alignment: Alignment.centerLeft,
+                                      child: Text(
+                                        'Monitoring',
+                                        style: TextStyle(
+                                          color: Colors.white,
+                                          fontSize: 16,
+                                          fontWeight: FontWeight.w800,
+                                        ),
+                                      ),
+                                    ),
+                                    const SizedBox(height: 4),
+                                    Text(
+                                      setup.enableLiveFeedback
+                                          ? 'Live estimates · final results use the completed rehearsal'
+                                          : 'Live alerts off · final monitoring follows your settings',
+                                      style: const TextStyle(
+                                        color: Colors.white70,
+                                        fontSize: 12,
+                                      ),
+                                    ),
+                                    const SizedBox(height: 10),
+                                    ResponsiveCardGrid(
+                                      spacing: 10,
+                                      children: [
+                                        _LiveMetric(
+                                          key: const Key('live_pace_metric'),
+                                          label: 'Speaking Pace',
+                                          value: paceValue,
+                                          icon: Icons.speed_rounded,
+                                          good: paceIsGood,
+                                          enabled:
+                                              livePaceEnabled &&
+                                              _livePaceLabel != null,
+                                          description: paceDescription,
+                                        ),
+                                        ValueListenableBuilder<String>(
+                                          valueListenable: _postureStatus,
+                                          builder: (context, posture, child) =>
+                                              _LiveMetric(
+                                                label: 'Posture',
+                                                value: setup.monitorBodyLanguage
+                                                    ? posture
+                                                    : 'Off',
+                                                icon: Icons
+                                                    .accessibility_new_rounded,
+                                                good: posture == 'Good',
+                                                enabled:
+                                                    setup.monitorBodyLanguage,
+                                                description: switch (posture) {
+                                                  'Good' =>
+                                                    'Upper body is steady',
+                                                  'Adjust' =>
+                                                    'Straighten your posture',
+                                                  'Unavailable' =>
+                                                    'Posture analysis is unavailable',
+                                                  _ =>
+                                                    'Keep shoulders and hips visible',
+                                                },
+                                              ),
+                                        ),
+                                        ValueListenableBuilder<
+                                          CameraFramingState
+                                        >(
+                                          valueListenable: _cameraFramingStatus,
+                                          builder: (context, framing, child) =>
+                                              _LiveMetric(
+                                                key: const Key(
+                                                  'camera_position_metric',
+                                                ),
+                                                label: 'Camera Position',
+                                                value: setup.monitorBodyLanguage
+                                                    ? cameraFramingLabel(
+                                                        framing,
+                                                      )
+                                                    : 'Off',
+                                                icon: Icons.fit_screen_rounded,
+                                                good:
+                                                    framing ==
+                                                    CameraFramingState.proper,
+                                                enabled:
+                                                    setup.monitorBodyLanguage,
+                                                description: switch (framing) {
+                                                  CameraFramingState.tooClose =>
+                                                    'Move slightly farther away',
+                                                  CameraFramingState.proper =>
+                                                    'Upper body is framed well',
+                                                  CameraFramingState.tooFar =>
+                                                    'Move slightly closer',
+                                                  CameraFramingState
+                                                      .unavailable =>
+                                                    'Keep shoulders and hips visible',
+                                                },
+                                              ),
+                                        ),
+                                        ValueListenableBuilder<
+                                          FaceAttentionState
+                                        >(
+                                          valueListenable: _faceStatus,
+                                          builder: (context, face, child) =>
+                                              _LiveMetric(
+                                                key: const Key(
+                                                  'camera_attention_metric',
+                                                ),
+                                                label: 'Head Direction',
+                                                value:
+                                                    setup.monitorCameraAttention
+                                                    ? faceAttentionLabel(face)
+                                                    : 'Off',
+                                                icon: Icons.center_focus_strong,
+                                                good:
+                                                    face ==
+                                                    FaceAttentionState
+                                                        .facingCamera,
+                                                enabled:
+                                                    setup
+                                                        .monitorCameraAttention &&
+                                                    face !=
+                                                        FaceAttentionState
+                                                            .unavailable,
+                                                description:
+                                                    'Estimated head orientation, not eye contact',
+                                              ),
+                                        ),
+                                        _LiveMetric(
+                                          key: const Key('filler_metric'),
+                                          label: 'Fillers Detected',
+                                          value: setup.monitorFillers
+                                              ? 'After session'
+                                              : 'Off',
+                                          icon: Icons.chat_bubble_outline,
+                                          good: false,
+                                          enabled: setup.monitorFillers,
+                                          description:
+                                              'Final totals use your full transcript',
+                                        ),
+                                      ],
+                                    ),
+                                  ],
+                                ],
+                              ),
+                            ),
+                          );
+                        },
+                      ),
+                    ),
+                  ),
+                ],
               ),
             ),
             if (_countdown != null)
               Positioned.fill(
-                child: ColoredBox(
-                  color: const Color(0x99071526),
-                  child: ScrollableCenter(
-                    child: Column(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        const Text(
-                          'Get ready',
-                          style: TextStyle(
-                            color: Colors.white,
-                            fontSize: 24,
-                            fontWeight: FontWeight.w800,
-                          ),
-                        ),
-                        const SizedBox(height: 20),
-                        Semantics(
-                          liveRegion: true,
-                          child: SizedBox(
-                            width: 156,
-                            height: 156,
-                            child: Stack(
-                              alignment: Alignment.center,
-                              children: [
-                                SizedBox.expand(
-                                  child: CircularProgressIndicator(
-                                    value: _countdown! / 3,
-                                    strokeWidth: 7,
-                                    backgroundColor: Colors.white24,
-                                    color: cyanAccent,
-                                  ),
-                                ),
-                                Text(
-                                  '$_countdown',
-                                  key: const Key('readiness_countdown'),
-                                  style: const TextStyle(
-                                    color: Colors.white,
-                                    fontSize: 64,
-                                    fontWeight: FontWeight.w900,
-                                    fontFeatures: [
-                                      FontFeature.tabularFigures(),
-                                    ],
-                                  ),
-                                ),
-                              ],
+                child: FocusScope(
+                  child: ColoredBox(
+                    color: const Color(0x99071526),
+                    child: ScrollableCenter(
+                      child: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          const Text(
+                            'Get ready',
+                            style: TextStyle(
+                              color: Colors.white,
+                              fontSize: 24,
+                              fontWeight: FontWeight.w800,
                             ),
                           ),
-                        ),
-                        const SizedBox(height: 16),
-                        const Text(
-                          'Recording begins after the countdown.',
-                          textAlign: TextAlign.center,
-                          style: TextStyle(color: Colors.white70),
-                        ),
-                        const SizedBox(height: 12),
-                        TextButton(
-                          key: const Key('cancel_countdown'),
-                          onPressed: _cancelCountdown,
-                          child: const Text(
-                            'Cancel',
-                            style: TextStyle(color: Colors.white),
+                          const SizedBox(height: 20),
+                          Semantics(
+                            liveRegion: true,
+                            child: SizedBox(
+                              width: 156,
+                              height: 156,
+                              child: Stack(
+                                alignment: Alignment.center,
+                                children: [
+                                  SizedBox.expand(
+                                    child: CircularProgressIndicator(
+                                      value: _countdown! / 3,
+                                      strokeWidth: 7,
+                                      backgroundColor: Colors.white24,
+                                      color: cyanAccent,
+                                    ),
+                                  ),
+                                  Text(
+                                    '$_countdown',
+                                    key: const Key('readiness_countdown'),
+                                    style: const TextStyle(
+                                      color: Colors.white,
+                                      fontSize: 64,
+                                      fontWeight: FontWeight.w900,
+                                      fontFeatures: [
+                                        FontFeature.tabularFigures(),
+                                      ],
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
                           ),
-                        ),
-                      ],
+                          const SizedBox(height: 16),
+                          const Text(
+                            'Recording begins after the countdown.',
+                            textAlign: TextAlign.center,
+                            style: TextStyle(color: Colors.white70),
+                          ),
+                          const SizedBox(height: 12),
+                          TextButton(
+                            key: const Key('cancel_countdown'),
+                            focusNode: _cancelFocus,
+                            onPressed: _cancelCountdown,
+                            child: const Text(
+                              'Cancel',
+                              style: TextStyle(color: Colors.white),
+                            ),
+                          ),
+                        ],
+                      ),
                     ),
                   ),
                 ),
               ),
-            if (_ending || _transcribing)
+            if (processing)
               Positioned.fill(
-                child: ColoredBox(
-                  color: const Color(0xD9071526),
-                  child: ScrollableCenter(
-                    child: Container(
-                      key: const Key('transcribing_rehearsal'),
-                      margin: const EdgeInsets.all(28),
-                      constraints: const BoxConstraints(maxWidth: 360),
-                      padding: const EdgeInsets.all(24),
-                      decoration: BoxDecoration(
-                        color: const Color(0xFF102A43),
-                        borderRadius: BorderRadius.circular(22),
-                        border: Border.all(color: const Color(0xFF2D5678)),
-                      ),
-                      child: Column(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          if (MediaQuery.disableAnimationsOf(context))
-                            const Icon(
-                              Icons.hourglass_top_rounded,
-                              color: cyanAccent,
-                              size: 36,
-                            )
-                          else
-                            const CircularProgressIndicator(color: cyanAccent),
-                          const SizedBox(height: 20),
-                          Text(
-                            _transcribing
-                                ? 'Transcribing rehearsal...'
-                                : 'Finishing recording...',
-                            textAlign: TextAlign.center,
-                            style: const TextStyle(
-                              color: Colors.white,
-                              fontSize: 20,
-                              fontWeight: FontWeight.w900,
+                child: FocusScope(
+                  autofocus: true,
+                  child: ColoredBox(
+                    color: const Color(0xD9071526),
+                    child: ScrollableCenter(
+                      child: Container(
+                        key: const Key('transcribing_rehearsal'),
+                        margin: const EdgeInsets.all(28),
+                        constraints: const BoxConstraints(maxWidth: 360),
+                        padding: const EdgeInsets.all(24),
+                        decoration: BoxDecoration(
+                          color: const Color(0xFF102A43),
+                          borderRadius: BorderRadius.circular(22),
+                          border: Border.all(color: const Color(0xFF2D5678)),
+                        ),
+                        child: Column(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            if (MediaQuery.disableAnimationsOf(context))
+                              const Icon(
+                                Icons.hourglass_top_rounded,
+                                color: cyanAccent,
+                                size: 36,
+                              )
+                            else
+                              const CircularProgressIndicator(
+                                color: cyanAccent,
+                              ),
+                            const SizedBox(height: 20),
+                            Semantics(
+                              container: true,
+                              liveRegion: true,
+                              child: Text(
+                                _transcribing
+                                    ? 'Transcribing rehearsal...'
+                                    : 'Finishing recording...',
+                                textAlign: TextAlign.center,
+                                style: const TextStyle(
+                                  color: Colors.white,
+                                  fontSize: 20,
+                                  fontWeight: FontWeight.w900,
+                                ),
+                              ),
                             ),
-                          ),
-                          const SizedBox(height: 8),
-                          const Text(
-                            'Keep this screen open while SpeakSync processes your audio.',
-                            textAlign: TextAlign.center,
-                            style: TextStyle(
-                              color: Color(0xFFB9C9D9),
-                              height: 1.4,
+                            const SizedBox(height: 8),
+                            const Text(
+                              'Keep this screen open while SpeakSync processes your audio.',
+                              textAlign: TextAlign.center,
+                              style: TextStyle(
+                                color: Color(0xFFB9C9D9),
+                                height: 1.4,
+                              ),
                             ),
-                          ),
-                        ],
+                          ],
+                        ),
                       ),
                     ),
                   ),
@@ -4141,6 +4396,7 @@ class _MicrophoneLevelIndicator extends StatelessWidget {
 
 class _MediaControls extends StatelessWidget {
   const _MediaControls({
+    required this.microphoneFocus,
     required this.microphoneEnabled,
     required this.cameraEnabled,
     required this.onMicrophonePressed,
@@ -4148,6 +4404,7 @@ class _MediaControls extends StatelessWidget {
   });
 
   final bool microphoneEnabled;
+  final FocusNode microphoneFocus;
   final bool cameraEnabled;
   final VoidCallback? onMicrophonePressed;
   final VoidCallback? onCameraPressed;
@@ -4170,6 +4427,7 @@ class _MediaControls extends StatelessWidget {
           children: [
             _MediaControlButton(
               key: const Key('toggle_microphone'),
+              focusNode: microphoneFocus,
               enabled: microphoneEnabled,
               enabledIcon: Icons.mic_rounded,
               disabledIcon: Icons.mic_off_rounded,
@@ -4196,6 +4454,7 @@ class _MediaControls extends StatelessWidget {
 
 class _MediaControlButton extends StatelessWidget {
   const _MediaControlButton({
+    this.focusNode,
     super.key,
     required this.enabled,
     required this.enabledIcon,
@@ -4209,6 +4468,7 @@ class _MediaControlButton extends StatelessWidget {
   final IconData enabledIcon;
   final IconData disabledIcon;
   final String enabledLabel;
+  final FocusNode? focusNode;
   final String disabledLabel;
   final VoidCallback? onPressed;
 
@@ -4221,6 +4481,7 @@ class _MediaControlButton extends StatelessWidget {
       child: Tooltip(
         message: label,
         child: IconButton(
+          focusNode: focusNode,
           onPressed: onPressed,
           style: IconButton.styleFrom(
             backgroundColor: enabled ? const Color(0xFF245B86) : errorRed,
@@ -4319,6 +4580,38 @@ class _LiveMetric extends StatelessWidget {
   }
 }
 
+String transcriptionRecoveryMessage(TranscriptionException error) {
+  // The provider also uses apiFailure for local upload limits and unsupported
+  // formats. Waiting for connectivity won't fix these recording problems.
+  final reason = error.message.toLowerCase();
+  if (error.type == TranscriptionFailureType.apiFailure) {
+    if (reason.contains('too large') || reason.contains('upload limit')) {
+      return '${error.message} Choose a shorter target duration for a new rehearsal.';
+    }
+    if (reason.contains('format')) {
+      return '${error.message} Ask your teacher to check the recording format before starting a new rehearsal.';
+    }
+    if (reason.contains('rejected access') || reason.contains('credits')) {
+      return 'The transcription service could not authorize this request. Ask your teacher to check the account and access settings before starting a new rehearsal.';
+    }
+  }
+  final guidance = switch (error.type) {
+    TranscriptionFailureType.noInternet => 'Reconnect to the internet',
+    TranscriptionFailureType.missingApiKey =>
+      'Ask your teacher to check transcription setup',
+    TranscriptionFailureType.emptyTranscript =>
+      'Check your microphone and speak clearly in a quieter place',
+    TranscriptionFailureType.missingAudio =>
+      'Check the microphone and recording length',
+    TranscriptionFailureType.timeout =>
+      'Check your connection and wait a moment',
+    TranscriptionFailureType.apiFailure ||
+    TranscriptionFailureType.invalidResponse =>
+      'Wait for the service to recover or ask your teacher for help',
+  };
+  return '${error.message} $guidance before starting a new rehearsal.';
+}
+
 class AnalyzingScreen extends StatefulWidget {
   const AnalyzingScreen({super.key, this.transcriptionErrorMessage});
 
@@ -4337,7 +4630,12 @@ class _AnalyzingScreenState extends State<AnalyzingScreen> {
     _timer ??= Timer(AppTimingScope.of(context).analysisDuration, () {
       if (!mounted) return;
       Navigator.of(context).pushReplacement(
-        _practiceReadinessRoute(context, (_) => const ReportScreen()),
+        _practiceReadinessRoute(
+          context,
+          (_) => ReportScreen(
+            transcriptionErrorMessage: widget.transcriptionErrorMessage,
+          ),
+        ),
       );
     });
   }
@@ -4423,7 +4721,8 @@ class _AnalyzingScreenState extends State<AnalyzingScreen> {
 }
 
 class ReportScreen extends StatefulWidget {
-  const ReportScreen({super.key});
+  const ReportScreen({super.key, this.transcriptionErrorMessage});
+  final String? transcriptionErrorMessage;
 
   @override
   State<ReportScreen> createState() => _ReportScreenState();
@@ -4587,9 +4886,20 @@ class _ReportScreenState extends State<ReportScreen> {
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   RehearsalReportSummary(session: report),
-                  const SizedBox(height: 30),
+                  if (widget.transcriptionErrorMessage != null &&
+                      (report.textTranscript?.trim().isEmpty ?? true)) ...[
+                    UiStyle.headingGap,
+                    InfoBanner(
+                      key: const Key('report_transcription_error'),
+                      icon: Icons.warning_amber_rounded,
+                      title: 'Transcript unavailable',
+                      message: widget.transcriptionErrorMessage!,
+                      color: warningOrange,
+                    ),
+                  ],
+                  UiStyle.sectionGap,
                   const SectionHeader('Delivery breakdown'),
-                  const SizedBox(height: 12),
+                  UiStyle.headingGap,
                   SpeakingPaceCard(
                     pace: report.speakingPace,
                     enabled: report.monitorPace,
@@ -4625,20 +4935,20 @@ class _ReportScreenState extends State<ReportScreen> {
                   const SizedBox(height: 10),
                   const SizedBox(height: 10),
                   VisualMeasurementCards(session: report),
-                  const SizedBox(height: 28),
+                  UiStyle.sectionGap,
                   const SectionHeader('Performance Scores'),
-                  const SizedBox(height: 12),
+                  UiStyle.headingGap,
                   ProvisionalScoringPanel(summary: report.performanceScoring),
-                  const SizedBox(height: 28),
+                  UiStyle.sectionGap,
                   SectionHeader(
                     report.speechAudioIncomplete == true
                         ? 'Observed fillers in partial transcript'
                         : 'Filler frequencies',
                   ),
-                  const SizedBox(height: 12),
+                  UiStyle.headingGap,
                   Card(
                     child: Padding(
-                      padding: const EdgeInsets.all(16),
+                      padding: UiStyle.cardPadding,
                       child: fillers.isEmpty
                           ? Text(
                               !report.monitorFillers
@@ -4700,24 +5010,24 @@ class _ReportScreenState extends State<ReportScreen> {
                     ),
                   ),
                   if (report.textTranscript != null) ...[
-                    const SizedBox(height: 28),
+                    UiStyle.sectionGap,
                     const SectionHeader('Text transcript'),
-                    const SizedBox(height: 12),
+                    UiStyle.headingGap,
                     RehearsalTranscriptCard(transcript: report.textTranscript!),
                   ],
                   if (report.hasScriptComparison) ...[
-                    const SizedBox(height: 28),
+                    UiStyle.sectionGap,
                     ScriptComparisonSummary(
                       documentName: report.referenceDocumentName,
                       result: report.scriptComparison!,
                     ),
                   ],
-                  const SizedBox(height: 28),
+                  UiStyle.sectionGap,
                   const SectionHeader('Upper-body feedback'),
-                  const SizedBox(height: 12),
+                  UiStyle.headingGap,
                   Card(
                     child: Padding(
-                      padding: const EdgeInsets.all(16),
+                      padding: UiStyle.cardPadding,
                       child: Text(
                         report.postureCoachingRecommendation,
                         style: const TextStyle(
@@ -4728,13 +5038,13 @@ class _ReportScreenState extends State<ReportScreen> {
                       ),
                     ),
                   ),
-                  const SizedBox(height: 28),
+                  UiStyle.sectionGap,
                   const SectionHeader('Coaching tips'),
-                  const SizedBox(height: 12),
+                  UiStyle.headingGap,
                   CoachingTipsPanel(session: report),
-                  const SizedBox(height: 28),
+                  UiStyle.sectionGap,
                   const SectionHeader('Next steps'),
-                  const SizedBox(height: 12),
+                  UiStyle.headingGap,
                   FilledButton.icon(
                     key: const Key('save_progress'),
                     onPressed: _saving ? null : _saveOrView,
