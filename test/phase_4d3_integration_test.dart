@@ -37,6 +37,10 @@ class _DelayedRepository extends HiveRepository {
   AppPreferences? getPreferences([String userId = 'demo-user']) =>
       initialPreferences.copyWith(userId: userId);
   @override
+  bool welcomePending(String userId) => false;
+  @override
+  String? preferredName(String userId) => null;
+  @override
   bool hasCompletedTutorial(String userId) => true;
   @override
   List<PracticeSession> getPracticeSessions([String userId = 'demo-user']) =>

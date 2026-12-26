@@ -65,6 +65,10 @@ void main() {
       expect(find.text('Prepared · 1 attempt'), findsOneWidget);
       expect(find.textContaining('Best Attempt'), findsNothing);
 
+      for (final segment in ['All Attempts', 'By Topic']) {
+        await tester.tap(find.text(segment));
+        await tester.pump(const Duration(milliseconds: 25));
+      }
       await tester.tap(find.text('All Attempts'));
       await tester.pumpAndSettle();
       expect(find.text('3 attempts'), findsOneWidget);

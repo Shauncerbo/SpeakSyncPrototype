@@ -171,6 +171,30 @@ class HiveRepository {
   AppPreferences? getPreferences([String userId = AppUserIds.demo]) =>
       _preferences.get(userId);
 
+  // Only newly created local profiles opt in. An absent flag on a pre-update
+  // profile must not send a returning student back through onboarding.
+  Future<void> beginWelcome(String userId) async {
+    _requireId(userId, 'userId');
+    final key = StorageMetadataKeys.welcomePending(userId);
+    if (!_metadata.containsKey(key) && !hasCompletedTutorial(userId)) {
+      await _metadata.put(key, true);
+    }
+  }
+
+  bool welcomePending(String userId) =>
+      _metadata.get(StorageMetadataKeys.welcomePending(userId)) == true;
+
+  String? preferredName(String userId) =>
+      _metadata.get(StorageMetadataKeys.preferredName(userId)) as String?;
+
+  Future<void> savePreferredName(String userId, String? name) async {
+    _requireUser(userId);
+    await _metadata.putAll({
+      StorageMetadataKeys.welcomePending(userId): false,
+      StorageMetadataKeys.preferredName(userId): name,
+    });
+  }
+
   bool hasCompletedTutorial(String userId) {
     _requireId(userId, 'userId');
     return _metadata.get(

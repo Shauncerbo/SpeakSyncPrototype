@@ -32,6 +32,11 @@ class AppState extends ChangeNotifier {
   User? _currentUserProfile;
   bool _isLoading;
   bool _tutorialCompleted = true;
+  bool _welcomePending = false;
+  String? _preferredName;
+  static const preferredNameLimit = 30;
+  String? get preferredName => _preferredName;
+  bool get shouldShowWelcome => hasAuthenticatedUser && _welcomePending;
   String? _storageError;
   PracticeSettings? currentSetup;
   PracticeSession? currentReport;
@@ -133,6 +138,8 @@ class AppState extends ChangeNotifier {
     bool isCurrent() =>
         generation == _accountGeneration && _activeUserId == normalizedUserId;
     _activeUserId = normalizedUserId;
+    _welcomePending = false;
+    _preferredName = null;
     _currentUserProfile = null;
     _sessions = [];
     currentSetup = null;
@@ -166,6 +173,12 @@ class AppState extends ChangeNotifier {
 
       var profile = repository.getUserProfile(normalizedUserId);
       if (profile == null) {
+        // Registration prepares the profile before verification. Keep this
+        // pending across restarts until the verified user continues or skips.
+        if (repository.getPreferences(normalizedUserId) == null) {
+          await repository.beginWelcome(normalizedUserId);
+          if (!isCurrent()) return;
+        }
         profile = User(
           userId: normalizedUserId,
           firstName: names.firstName,
@@ -188,6 +201,8 @@ class AppState extends ChangeNotifier {
       _preferences = userPreferences;
       _sessions = repository.getPracticeSessions(normalizedUserId);
       _tutorialCompleted = repository.hasCompletedTutorial(normalizedUserId);
+      _welcomePending = repository.welcomePending(normalizedUserId);
+      _preferredName = repository.preferredName(normalizedUserId);
       _storageError = null;
     } catch (error) {
       if (!isCurrent()) return;
@@ -204,6 +219,8 @@ class AppState extends ChangeNotifier {
 
   void clearAuthenticatedUser() {
     _accountGeneration++;
+    _welcomePending = false;
+    _preferredName = null;
     _activeUserId = null;
     _currentUserProfile = null;
     _sessions = [];
@@ -212,6 +229,28 @@ class AppState extends ChangeNotifier {
     currentSetup = null;
     currentReport = null;
     _isLoading = false;
+    notifyListeners();
+  }
+
+  Future<void> savePreferredName(String userId, String input) async {
+    final repository = _repository;
+    if (repository == null ||
+        !hasAuthenticatedUser ||
+        _isLoading ||
+        userId != _activeUserId ||
+        _currentUserProfile == null) {
+      throw const StorageException('Account storage is not available.');
+    }
+    final generation = _accountGeneration;
+    final trimmed = input.trim();
+    if (trimmed.characters.length > preferredNameLimit) {
+      throw const StorageException('Preferred name is too long.');
+    }
+    final name = trimmed.isEmpty ? null : trimmed;
+    await repository.savePreferredName(userId, name);
+    if (generation != _accountGeneration || userId != _activeUserId) return;
+    _preferredName = name;
+    _welcomePending = false;
     notifyListeners();
   }
 

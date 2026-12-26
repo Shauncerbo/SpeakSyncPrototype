@@ -171,7 +171,7 @@ void main() {
           find.byKey(const Key('connection_notice')),
           online ? findsNothing : findsOneWidget,
         );
-        expect(find.byKey(const Key('splash_waveform')), findsOneWidget);
+        expect(find.byKey(const Key('splash_waves')), findsOneWidget);
         expect(
           tester.widget<MaterialApp>(find.byType(MaterialApp)).themeMode,
           ThemeMode.light,
@@ -192,6 +192,46 @@ void main() {
     );
   }
 
+  testWidgets(
+    'reduced motion jumps both ways, updates dots and allows swipes',
+    (tester) async {
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: buildAppTheme(),
+          builder: (context, child) => MediaQuery(
+            data: MediaQuery.of(context).copyWith(disableAnimations: true),
+            child: child!,
+          ),
+          home: const OnboardingScreen(),
+        ),
+      );
+      final pages = find.byKey(const Key('onboarding_pages'));
+      final controller = tester.widget<PageView>(pages).controller!;
+      final dots = find.byType(AnimatedContainer);
+      final activeWidth = tester.getSize(dots.first).width;
+      final inactiveWidth = tester.getSize(dots.at(1)).width;
+      expect(activeWidth, greaterThan(inactiveWidth));
+      Future<void> move(Finder button, int index) async {
+        await tester.tap(button);
+        await tester.pump();
+        expect(controller.page, index.toDouble());
+        expect(
+          tester.widgetList<AnimatedContainer>(dots).map((dot) => dot.duration),
+          everyElement(Duration.zero),
+        );
+        await tester.pump();
+        expect(tester.getSize(dots.at(index)).width, activeWidth);
+        expect(tester.getSize(dots.at(1 - index)).width, inactiveWidth);
+      }
+
+      await move(find.byKey(const Key('onboarding_next')), 1);
+      await move(find.text('Back'), 0);
+      await tester.drag(pages, Offset(-tester.getSize(pages).width * .8, 0));
+      await tester.pumpAndSettle();
+      expect(controller.page, 1);
+    },
+  );
+
   testWidgets('reduced motion disables splash loading animation', (
     tester,
   ) async {
@@ -202,8 +242,6 @@ void main() {
         service: auth,
         child: AppTimingScope(
           splashDuration: const Duration(seconds: 1),
-          analysisDuration: Duration.zero,
-          deviceCheckDuration: Duration.zero,
           internetConnectivity: _Connectivity(true),
           child: MaterialApp(
             theme: buildAppTheme(),
@@ -216,7 +254,11 @@ void main() {
         ),
       ),
     );
-    expect(find.byKey(const Key('splash_waveform')), findsOneWidget);
+    expect(find.byKey(const Key('splash_waves')), findsOneWidget);
+    expect(find.bySemanticsLabel('SpeakSync'), findsOneWidget);
+    expect(find.text('Practice. Improve. Speak.'), findsOneWidget);
+    expect(find.byKey(const Key('splash_waveform')), findsNothing);
+    expect(find.bySemanticsLabel('Starting SpeakSync'), findsOneWidget);
     expect(find.byType(CircularProgressIndicator), findsNothing);
     await tester.pump(const Duration(seconds: 1));
     await tester.pumpAndSettle();

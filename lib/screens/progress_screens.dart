@@ -500,13 +500,13 @@ class TopicAttemptsScreen extends StatelessWidget {
                       const SizedBox(height: 8),
                       Text(
                         '${group.attempts.length} recorded ${group.attempts.length == 1 ? 'attempt' : 'attempts'} · ${group.completedAttempts.length} completed · ${group.rankedAttempts.length} eligible for ranking',
-                        style: const TextStyle(color: Color(0xFFD3DFEB)),
+                        style: const TextStyle(color: onNavySecondary),
                       ),
                       const SizedBox(height: 4),
                       Text(
                         'Latest: Attempt ${group.attemptNumberFor(group.latestAttempt.id)} · ${formatDate(group.latestAttempt.dateTime)}',
                         style: const TextStyle(
-                          color: Color(0xFFD3DFEB),
+                          color: onNavySecondary,
                           fontSize: 13,
                         ),
                       ),
@@ -559,7 +559,7 @@ class TopicAttemptsScreen extends StatelessWidget {
                   UiStyle.headingGap,
                   const Text(
                     'Individual comparison only. Measurement accuracy and visual coverage still require device validation.',
-                    style: TextStyle(color: Color(0xFF617085), fontSize: 12),
+                    style: TextStyle(color: mutedText, fontSize: 12),
                   ),
                   const SizedBox(height: 6),
                   const Text(
@@ -615,7 +615,7 @@ class TopicAttemptsScreen extends StatelessWidget {
                 const SizedBox(height: 6),
                 const Text(
                   'Attempt numbers follow chronological order, not ranking.',
-                  style: TextStyle(color: Color(0xFF617085), fontSize: 13),
+                  style: TextStyle(color: mutedText, fontSize: 13),
                 ),
                 UiStyle.headingGap,
                 ...group.attempts.indexed.map(
@@ -688,9 +688,7 @@ class _TopicAttemptCard extends StatelessWidget {
       shape: RoundedRectangleBorder(
         borderRadius: BorderRadius.circular(16),
         side: BorderSide(
-          color: isBest
-              ? warningOrange.withValues(alpha: .65)
-              : const Color(0xFFE2E8F0),
+          color: isBest ? warningOrange.withValues(alpha: .65) : surfaceBorder,
         ),
       ),
       child: InkWell(
@@ -733,7 +731,7 @@ class _TopicAttemptCard extends StatelessWidget {
               const SizedBox(height: 4),
               Text(
                 '${formatDate(session.dateTime)} • ${formatDuration(session.duration)}${performanceRank == null ? '' : ' • Rank #$performanceRank'}',
-                style: const TextStyle(color: Color(0xFF617085), fontSize: 12),
+                style: const TextStyle(color: mutedText, fontSize: 12),
               ),
               UiStyle.headingGap,
               Wrap(
@@ -790,7 +788,7 @@ class _TopicAttemptCard extends StatelessWidget {
                 const SizedBox(height: 8),
                 const Text(
                   'Not rankable: recording completeness was not recorded.',
-                  style: TextStyle(color: Color(0xFF617085), fontSize: 12),
+                  style: TextStyle(color: mutedText, fontSize: 12),
                 ),
               ],
             ],
@@ -837,17 +835,14 @@ class _AttemptMetric extends StatelessWidget {
     constraints: const BoxConstraints(minWidth: 118),
     padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
     decoration: BoxDecoration(
-      color: const Color(0xFFF3F6FA),
+      color: pageBackground,
       borderRadius: BorderRadius.circular(10),
     ),
     child: Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       mainAxisSize: MainAxisSize.min,
       children: [
-        Text(
-          label,
-          style: const TextStyle(color: Color(0xFF617085), fontSize: 10),
-        ),
+        Text(label, style: const TextStyle(color: mutedText, fontSize: 10)),
         const SizedBox(height: 2),
         Text(
           value,

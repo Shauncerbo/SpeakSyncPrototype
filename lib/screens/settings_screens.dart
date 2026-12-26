@@ -9,6 +9,7 @@ import '../state/app_state.dart';
 import '../widgets/common_widgets.dart';
 import '../widgets/app_tutorial.dart';
 import '../widgets/privacy_policy_dialog.dart';
+import 'preferred_name.dart';
 
 class SettingsScreen extends StatelessWidget {
   const SettingsScreen({super.key});
@@ -19,7 +20,7 @@ class SettingsScreen extends StatelessWidget {
       await state.updatePreferences(preferences);
       if (!context.mounted) return;
       ScaffoldMessenger.of(context)
-        ..hideCurrentSnackBar()
+        ..removeCurrentSnackBar()
         ..showSnackBar(
           SnackBar(
             content: Text(
@@ -27,7 +28,7 @@ class SettingsScreen extends StatelessWidget {
                   ? 'Settings saved.'
                   : 'Settings are temporary and will not persist after the app closes.',
             ),
-            duration: const Duration(milliseconds: 900),
+            duration: const Duration(milliseconds: 2500),
           ),
         );
     } catch (error) {
@@ -46,6 +47,7 @@ class SettingsScreen extends StatelessWidget {
     final state = AppStateScope.of(context, listen: false);
     return showDialog<void>(
       context: context,
+      animationStyle: dialogMotion(context),
       builder: (context) => AlertDialog(
         icon: const Icon(Icons.storage_outlined, color: primaryBlue),
         scrollable: true,
@@ -68,6 +70,7 @@ class SettingsScreen extends StatelessWidget {
   Future<void> _reset(BuildContext context) async {
     final confirmed = await showDialog<bool>(
       context: context,
+      animationStyle: dialogMotion(context),
       builder: (context) => AlertDialog(
         title: const Text('Clear prototype data?'),
         scrollable: true,
@@ -127,6 +130,7 @@ class SettingsScreen extends StatelessWidget {
   Future<void> _logout(BuildContext context) async {
     final confirmed = await showDialog<bool>(
       context: context,
+      animationStyle: dialogMotion(context),
       builder: (context) => AlertDialog(
         title: const Text('Log out?'),
         scrollable: true,
@@ -166,8 +170,15 @@ class SettingsScreen extends StatelessWidget {
   Future<void> _help(BuildContext pageContext) {
     return showDialog<void>(
       context: pageContext,
+      animationStyle: dialogMotion(pageContext),
       builder: (dialogContext) => AlertDialog(
-        title: const Text('Help and Instructions'),
+        title: const Row(
+          children: [
+            SpeakSyncLogo(size: 36, showName: false),
+            SizedBox(width: 12),
+            Expanded(child: Text('Help and Instructions')),
+          ],
+        ),
         scrollable: true,
         content: const Text(
           '1. Tap Start Practice on Home. In Speech Details, Prepared and Persuasive require a reference script. Impromptu needs no script. Tap Continue.\n\n'
@@ -210,7 +221,7 @@ class SettingsScreen extends StatelessWidget {
               const Text(
                 'Settings & Privacy',
                 style: TextStyle(
-                  color: navy,
+                  color: cameraStageNavy,
                   fontSize: 28,
                   fontWeight: FontWeight.w900,
                 ),
@@ -218,9 +229,32 @@ class SettingsScreen extends StatelessWidget {
               const SizedBox(height: 6),
               const Text(
                 'Manage monitoring, feedback, and local data.',
-                style: TextStyle(color: Color(0xFF617085), fontSize: 15),
+                style: TextStyle(color: mutedText, fontSize: 15),
               ),
               const SizedBox(height: 26),
+              if (state.hasAuthenticatedUser && state.hasPersistentStorage) ...[
+                Card(
+                  child: ListTile(
+                    leading: const Icon(
+                      Icons.person_outline_rounded,
+                      color: primaryBlue,
+                    ),
+                    title: const Text('Preferred Name'),
+                    subtitle: Text(state.preferredName ?? 'Not set'),
+                    trailing: const Icon(Icons.edit_outlined),
+                    onTap: () {
+                      final owner = state.activeUserId!;
+                      showDialog<void>(
+                        context: context,
+                        animationStyle: dialogMotion(context),
+                        builder: (_) =>
+                            PreferredNameScreen(owner: owner, editing: true),
+                      );
+                    },
+                  ),
+                ),
+                const SizedBox(height: 16),
+              ],
               const SectionHeader('Monitoring'),
               const SizedBox(height: 12),
               Card(
@@ -449,14 +483,7 @@ class AboutScreen extends StatelessWidget {
                 const SizedBox(height: 24),
                 const SpeakSyncLogo(size: 80, showName: false),
                 const SizedBox(height: 22),
-                const Text(
-                  'SpeakSync',
-                  style: TextStyle(
-                    color: navy,
-                    fontSize: 32,
-                    fontWeight: FontWeight.w900,
-                  ),
-                ),
+                const SpeakSyncWordmark(size: 32),
                 const SizedBox(height: 8),
                 FutureBuilder<BuildInformation?>(
                   future: BuildInformation.load(),
@@ -495,7 +522,7 @@ class AboutScreen extends StatelessWidget {
                         Text(
                           'SpeakSync: An AI-Assisted Speech and Body Language Rehearsal App with Localized Filipino-Bisaya Filler Word Detection',
                           style: TextStyle(
-                            color: navy,
+                            color: cameraStageNavy,
                             fontSize: 18,
                             height: 1.4,
                             fontWeight: FontWeight.w800,

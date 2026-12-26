@@ -80,10 +80,7 @@ class ProvisionalScoringPanel extends StatelessWidget {
                   alignment: Alignment.centerLeft,
                   child: Text(
                     'Pace policy: ${summary.policyId}\nFiller policy: ${PerformanceScoringPolicy.fillerId}\nOverall policy: ${PerformanceScoringPolicy.overallId}',
-                    style: const TextStyle(
-                      color: Color(0xFF617085),
-                      fontSize: 12,
-                    ),
+                    style: const TextStyle(color: mutedText, fontSize: 12),
                   ),
                 ),
               ],
@@ -128,9 +125,7 @@ class _ScoreExplanation extends StatelessWidget {
     final scoreBadge = Container(
       padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 5),
       decoration: BoxDecoration(
-        color: (available ? accentTeal : const Color(0xFF617085)).withValues(
-          alpha: .1,
-        ),
+        color: (available ? accentTeal : mutedText).withValues(alpha: .1),
         borderRadius: BorderRadius.circular(20),
       ),
       child: Text(
@@ -183,7 +178,7 @@ class _ScoreExplanation extends StatelessWidget {
               value: component.score! / 100,
               minHeight: 5,
               backgroundColor: surfaceBorder,
-              color: primaryBlue,
+              color: MetricInk.pace,
               borderRadius: BorderRadius.circular(8),
             ),
           ],
@@ -272,11 +267,7 @@ class _ScoreDetails extends StatelessWidget {
         ),
         Text(
           component.calculation,
-          style: const TextStyle(
-            color: Color(0xFF617085),
-            fontSize: 12,
-            height: 1.4,
-          ),
+          style: const TextStyle(color: mutedText, fontSize: 12, height: 1.4),
         ),
         if (component.unavailableReason != null)
           Text(

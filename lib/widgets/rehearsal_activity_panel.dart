@@ -104,7 +104,7 @@ class RehearsalActivityPanel extends StatelessWidget {
                   count: activity.countsBySpeechType[type]!,
                   total: activity.completedCount,
                   color: const [
-                    primaryBlue,
+                    MetricInk.pace,
                     accentTeal,
                     Color(0xFF6575A5),
                   ][index],

@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
+import 'dart:math' as math;
 import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart';
@@ -79,6 +80,24 @@ void main() {
       Uint8List((10 * 32000) + (750 * 32))..[24000] = 1;
   Uint8List completeAudio() => Uint8List(320000)..[100] = 1;
   String words(int count) => List.filled(count, 'word').join(' ');
+
+  test(
+    'steady airflow skips live coaching and the next utterance resumes',
+    () async {
+      final random = math.Random(53);
+      final samples = ByteData(320000);
+      for (var i = 0; i < samples.lengthInBytes; i += 2) {
+        samples.setInt16(i, random.nextInt(601) - 300, Endian.little);
+      }
+      transcriber.responses.add(() async => 'kuan kuan');
+      service.accept(samples.buffer.asUint8List());
+      service.accept(audio());
+      await _until(() => alerts.length == 2);
+      expect(transcriber.uploadedPcmLengths, [4]);
+      expect(alerts, ['kuan', 'kuan']);
+      expect(paceUpdates, isEmpty);
+    },
+  );
 
   test(
     'silent fresh audio and overlap-only signal skip live requests',
@@ -206,6 +225,16 @@ void main() {
       expect(paceUpdates, hasLength(1));
     },
   );
+
+  test('new Tagalog and Bisaya variants alert in spoken order', () async {
+    transcriber.responses.add(
+      () async => "Okay, bale, kuwan, kuwan, kumbaga, btaw, mora'g, sige.",
+    );
+    service.accept(audio());
+    await _until(() => alerts.length == 6);
+    expect(alerts, ['bale', 'kuan', 'kuan', 'kumbaga', 'bitaw', "mura'g"]);
+    expect(transcriber.paths, hasLength(1));
+  });
 
   test('all localized fillers are detected from partial transcripts', () async {
     const transcripts = [

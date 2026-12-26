@@ -81,6 +81,25 @@ void main() {
     expect(result.offsets['kuan'], [33]);
   });
 
+  test('Tagalog and Bisaya fillers keep repetitions and group variants', () {
+    final result = analyze(
+      "Bale, kumbaga... kuwan, KUWAN! Btaw, morag, mora’g.",
+    );
+    expect(result.counts, {
+      'bale': 1,
+      'kumbaga': 1,
+      'kuan': 2,
+      'bitaw': 1,
+      "mura'g": 2,
+    });
+    expect(result.total, 7);
+    expect(result.perMinute, 7);
+  });
+
+  test('ordinary transitions and longer words are not new fillers', () {
+    expect(analyze('Okay, sige. Balete, bitawan, kuwang, like, so.').total, 0);
+  });
+
   test('Does not match fragments inside other words', () {
     final result = analyze('human umbrella piano kumusta kasama bitawan');
     expect(result.total, 0);

@@ -151,8 +151,21 @@ void main() {
         final pace = find.byKey(const ValueKey('progress_metric_pace'));
         await tester.ensureVisible(pace);
         await tester.pumpAndSettle();
+        for (final metric in ['pace', 'overall', 'pace', 'overall']) {
+          await tester.tap(find.byKey(ValueKey('progress_metric_$metric')));
+          await tester.pump(const Duration(milliseconds: 20));
+        }
         await tester.tap(pace);
         await tester.pumpAndSettle();
+        expect(find.text('Best Attempt: Attempt 2'), findsOneWidget);
+        expect(
+          tester
+              .widget<Text>(
+                find.byKey(const ValueKey('combined_score_overall')),
+              )
+              .data,
+          '85.00 / 100',
+        );
         expect(find.byKey(const ValueKey('trend_pace_1')), findsOneWidget);
         expect(find.byKey(const ValueKey('trend_overall_1')), findsNothing);
         await tester.runAsync(

@@ -65,7 +65,9 @@ class HomeScreen extends StatelessWidget {
                     const SpeakSyncLogo(size: 40),
                     UiStyle.sectionGap,
                     Text(
-                      'Hello, ${state.currentUserProfile?.firstName ?? 'Speaker'}!',
+                      state.preferredName == null
+                          ? 'Welcome to SpeakSync!'
+                          : 'Hello, ${state.preferredName}!',
                       style: Theme.of(context).textTheme.headlineMedium
                           ?.copyWith(fontWeight: FontWeight.w800, color: navy),
                     ),
@@ -88,7 +90,11 @@ class HomeScreen extends StatelessWidget {
                       width: double.infinity,
                       padding: const EdgeInsets.all(20),
                       decoration: BoxDecoration(
-                        color: navy,
+                        gradient: const LinearGradient(
+                          begin: Alignment.topLeft,
+                          end: Alignment.bottomRight,
+                          colors: [navy, splashDepth],
+                        ),
                         borderRadius: BorderRadius.circular(24),
                       ),
                       child: Column(
@@ -129,7 +135,7 @@ class HomeScreen extends StatelessWidget {
                           const Text(
                             'Choose a speech, rehearse, and get feedback on your delivery.',
                             style: TextStyle(
-                              color: Color(0xFFD3DFEB),
+                              color: onNavySecondary,
                               height: 1.4,
                               fontSize: 14,
                             ),
@@ -227,6 +233,7 @@ class HomeScreen extends StatelessWidget {
 void _showWeeklyGoalInfo(BuildContext context) {
   showDialog<void>(
     context: context,
+    animationStyle: dialogMotion(context),
     builder: (context) => AlertDialog(
       scrollable: true,
       icon: Icon(Icons.flag_outlined, color: accentTeal),

@@ -31,6 +31,10 @@ void main() {
         ['kuan', 'kuan', 'murag', 'murag', 'um', 'uhm', 'ah'],
       );
       expect(
+        TranscriptionEvaluationNormalizer.words("Kuwan, btaw, morag, mora'g."),
+        ['kuan', 'bitaw', 'murag', 'murag'],
+      );
+      expect(
         TranscriptionEvaluationNormalizer.normalizedText(
           'English-Filipino ug Bisaya.',
         ),

@@ -18,8 +18,6 @@ class SpeakSyncApp extends StatelessWidget {
     required this.appState,
     required this.authService,
     this.splashDuration = const Duration(seconds: 3),
-    this.analysisDuration = const Duration(seconds: 2),
-    this.deviceCheckDuration = const Duration(seconds: 1),
     this.internetConnectivity = const InternetConnectivityService(),
     this.enforceDeviceReadiness = true,
     this.rehearsalAudioRecorderFactory,
@@ -30,8 +28,6 @@ class SpeakSyncApp extends StatelessWidget {
   final AppState appState;
   final AuthService authService;
   final Duration splashDuration;
-  final Duration analysisDuration;
-  final Duration deviceCheckDuration;
   final InternetConnectivity internetConnectivity;
   final bool enforceDeviceReadiness;
   final RehearsalAudioRecorder Function()? rehearsalAudioRecorderFactory;
@@ -46,8 +42,6 @@ class SpeakSyncApp extends StatelessWidget {
         notifier: appState,
         child: AppTimingScope(
           splashDuration: splashDuration,
-          analysisDuration: analysisDuration,
-          deviceCheckDuration: deviceCheckDuration,
           internetConnectivity: internetConnectivity,
           enforceDeviceReadiness: enforceDeviceReadiness,
           rehearsalAudioRecorderFactory: rehearsalAudioRecorderFactory,
@@ -84,8 +78,6 @@ class AppTimingScope extends InheritedWidget {
   const AppTimingScope({
     super.key,
     required this.splashDuration,
-    required this.analysisDuration,
-    required this.deviceCheckDuration,
     required this.internetConnectivity,
     this.enforceDeviceReadiness = true,
     this.rehearsalAudioRecorderFactory,
@@ -95,8 +87,6 @@ class AppTimingScope extends InheritedWidget {
   });
 
   final Duration splashDuration;
-  final Duration analysisDuration;
-  final Duration deviceCheckDuration;
   final InternetConnectivity internetConnectivity;
   final bool enforceDeviceReadiness;
   final RehearsalAudioRecorder Function()? rehearsalAudioRecorderFactory;
@@ -110,8 +100,6 @@ class AppTimingScope extends InheritedWidget {
   @override
   bool updateShouldNotify(AppTimingScope oldWidget) {
     return splashDuration != oldWidget.splashDuration ||
-        analysisDuration != oldWidget.analysisDuration ||
-        deviceCheckDuration != oldWidget.deviceCheckDuration ||
         internetConnectivity != oldWidget.internetConnectivity ||
         enforceDeviceReadiness != oldWidget.enforceDeviceReadiness ||
         rehearsalAudioRecorderFactory !=

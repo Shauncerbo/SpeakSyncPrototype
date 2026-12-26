@@ -72,6 +72,111 @@ void main() {
     return data.buffer.asUint8List();
   }
 
+  // Synthetic fan: slowly modulated motor hum, blade harmonics and airflow.
+  // The optional bursts stand in for quiet voiced syllables, not real speech.
+  Uint8List fan({int level = 100, bool bursts = false, int seconds = 3}) {
+    final random = math.Random(73);
+    final data = ByteData(seconds * WavAudio.bytesPerSecond);
+    for (var i = 0; i < data.lengthInBytes ~/ 2; i++) {
+      final t = i / WavAudio.sampleRate;
+      final phase = 2 * math.pi * t;
+      final background =
+          level *
+          (1 + .06 * math.sin(phase * 1.2)) *
+          (math.sin(60 * phase) +
+              .25 * math.sin(120 * phase) +
+              random.nextDouble() -
+              .5);
+      final voiced = bursts && (t >= .4 && t < .56 || t >= 2.4 && t < 2.64)
+          ? level * .65 * math.sin(210 * phase)
+          : 0;
+      data.setInt16(i * 2, (background + voiced).round(), Endian.little);
+    }
+    return data.buffer.asUint8List();
+  }
+
+  test(
+    'steady fan cannot trigger live or final text, even without API metadata',
+    () async {
+      for (final level in [12, 300, 4000]) {
+        await WavAudio.writeChunk(path, fan(level: level));
+        for (final transcribe in [
+          service.transcribe,
+          service.transcribeWithWordTimestamps,
+        ]) {
+          await expectLater(
+            transcribe(path),
+            throwsA(
+              isA<TranscriptionException>().having(
+                (e) => e.type,
+                'type',
+                TranscriptionFailureType.emptyTranscript,
+              ),
+            ),
+          );
+        }
+      }
+      expect(requests, 0);
+    },
+  );
+
+  test(
+    'short quiet bursts survive fan pauses without shortening rehearsal time',
+    () async {
+      await WavAudio.writeChunk(path, fan(bursts: true));
+      response = {
+        'text': 'kuan kuan Thank you for watching! ano',
+        'segments': [
+          segment(0, .8, 'kuan kuan'),
+          segment(.8, 2.2, 'Thank you for watching!'),
+          segment(2.2, 3, 'ano'),
+        ],
+      };
+      final text = await service.transcribe(path);
+      expect(text, 'kuan kuan ano');
+      const elapsed = Duration(seconds: 3);
+      expect(SpeakingPace.fromTranscript(text, elapsed).wordsPerMinute, 60);
+      expect(FillerAnalysis.fromTranscript(text, elapsed).counts, {
+        'kuan': 2,
+        'ano': 1,
+      });
+      expect(requests, 1);
+    },
+  );
+
+  test(
+    'timed words in a steady pause are removed inside a single segment',
+    () async {
+      await WavAudio.writeChunk(path, fan(bursts: true));
+      response = {
+        'text': 'kuan um ano',
+        'words': [
+          {'word': 'kuan', 'start': .4, 'end': .56},
+          {'word': 'um', 'start': 1.2, 'end': 1.5},
+          {'word': 'ano', 'start': 2.4, 'end': 2.64},
+        ],
+      };
+      final result = await service.transcribeWithWordTimestamps(path);
+      expect(result.text, 'kuan ano');
+      expect(result.words.map((word) => word.word), ['kuan', 'ano']);
+    },
+  );
+
+  test('long fan recording uses background scan without uploading', () async {
+    await WavAudio.writeChunk(path, fan(seconds: 12));
+    await expectLater(
+      service.transcribe(path),
+      throwsA(
+        isA<TranscriptionException>().having(
+          (e) => e.type,
+          'type',
+          TranscriptionFailureType.emptyTranscript,
+        ),
+      ),
+    );
+    expect(requests, 0);
+  });
+
   test('silent WAV skips HTTP and yields unavailable speech scores', () async {
     await WavAudio.writeChunk(path, signal([false, false, false]));
     await expectLater(
@@ -117,14 +222,18 @@ void main() {
   });
 
   test(
-    'noise-only fixture uses combined Whisper confidence, not phrase blacklist',
+    'combined Whisper confidence still rejects uncertain short noise',
     () async {
       await WavAudio.writeChunk(
         path,
-        signal([true, true], amplitude: 100, noise: true),
+        signal(
+          [true],
+          amplitude: 100,
+          noise: true,
+        ).sublist(0, WavAudio.bytesPerSecond ~/ 2),
       );
       response['segments'] = [
-        segment(0, 2, response['text'], noSpeech: .95, logprob: -1.5),
+        segment(0, .5, response['text'], noSpeech: .95, logprob: -1.5),
       ];
       await expectLater(
         service.transcribe(path),

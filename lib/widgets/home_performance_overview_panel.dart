@@ -264,7 +264,7 @@ class _ComponentBar extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    const accent = primaryBlue;
+    const accent = MetricInk.pace;
     final value = score == null
         ? 'Unavailable'
         : '${score!.toStringAsFixed(2)} / 100';
@@ -380,7 +380,7 @@ class _RecentTrendChartState extends State<_RecentTrendChart> {
     final selectedIndex = index < 0 ? points.length - 1 : index;
     final selected = points[selectedIndex];
     void select(int attempt) => setState(() => _selection = attempt);
-    const line = primaryBlue;
+    const line = MetricInk.pace;
     final textScale = MediaQuery.textScalerOf(context).scale(12) / 12;
     final axisWidth = 30 * textScale;
     final chartHeight = 126.0 + (textScale - 1).clamp(0, 3) * 20;
@@ -558,7 +558,7 @@ class _TrendLinePainter extends CustomPainter {
           Offset(focus.dx, 0),
           Offset(focus.dx, size.height),
           Paint()
-            ..color = navy.withValues(alpha: .65 * emphasis)
+            ..color = MetricInk.overall.withValues(alpha: .65 * emphasis)
             ..strokeWidth = 1.8,
         );
       }
@@ -596,7 +596,7 @@ class _TrendLinePainter extends CustomPainter {
           focus,
           7,
           Paint()
-            ..color = navy.withValues(alpha: emphasis)
+            ..color = MetricInk.overall.withValues(alpha: emphasis)
             ..style = PaintingStyle.stroke
             ..strokeWidth = 2,
         );

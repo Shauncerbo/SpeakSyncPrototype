@@ -9,8 +9,10 @@ import 'package:speaksync_prototype/services/internet_connectivity_service.dart'
 import 'package:speaksync_prototype/state/app_state.dart';
 
 class _Online implements InternetConnectivity {
+  _Online([this.probe]);
+  final Future<bool> Function()? probe;
   @override
-  Future<bool> check() async => true;
+  Future<bool> check() async => probe == null ? true : await probe!();
 
   @override
   Stream<bool> get statusChanges => const Stream.empty();
@@ -21,6 +23,9 @@ void main() {
     WidgetTester tester, {
     required bool camera,
     required bool microphone,
+    Future<bool> Function()? cameraProbe,
+    Future<bool> Function()? microphoneProbe,
+    Future<bool> Function()? networkProbe,
   }) async {
     final state = AppState()
       ..setCurrentSetup(
@@ -41,22 +46,68 @@ void main() {
         notifier: state,
         child: AppTimingScope(
           splashDuration: Duration.zero,
-          analysisDuration: Duration.zero,
-          deviceCheckDuration: Duration.zero,
-          internetConnectivity: _Online(),
+          internetConnectivity: _Online(networkProbe),
           enforceDeviceReadiness: true,
           child: MaterialApp(
             home: DeviceCheckScreen(
-              cameraAvailabilityCheck: () async => camera,
-              microphoneAvailabilityCheck: () async => microphone,
+              cameraAvailabilityCheck: cameraProbe ?? () async => camera,
+              microphoneAvailabilityCheck:
+                  microphoneProbe ?? () async => microphone,
             ),
           ),
         ),
       ),
     );
     await tester.pump();
-    await tester.pumpAndSettle();
+    if (cameraProbe == null) await tester.pumpAndSettle();
   }
+
+  testWidgets('publishes each real result without advancing the clock', (
+    tester,
+  ) async {
+    final camera = Completer<bool>();
+    final microphone = Completer<bool>();
+    final internet = Completer<bool>();
+    final order = <String>[];
+    await pumpCheck(
+      tester,
+      camera: true,
+      microphone: true,
+      cameraProbe: () {
+        order.add('camera');
+        return camera.future;
+      },
+      microphoneProbe: () {
+        order.add('microphone');
+        return microphone.future;
+      },
+      networkProbe: () {
+        order.add('internet');
+        return internet.future;
+      },
+    );
+    expect(order, ['camera']);
+    camera.complete(true);
+    await tester.pump();
+    await tester.pump();
+    expect(find.text('Ready'), findsOneWidget);
+    expect(order, ['camera', 'microphone']);
+    microphone.complete(false);
+    await tester.pump();
+    await tester.pump();
+    expect(find.text('Microphone unavailable'), findsOneWidget);
+    expect(order, ['camera', 'microphone', 'internet']);
+    internet.complete(true);
+    await tester.pump();
+    await tester.pump();
+    expect(find.text('Available'), findsOneWidget);
+    expect(
+      tester
+          .widget<FilledButton>(find.byKey(const Key('start_rehearsal')))
+          .onPressed,
+      isNull,
+    );
+  });
 
   testWidgets('unavailable camera and microphone block camera preview', (
     tester,

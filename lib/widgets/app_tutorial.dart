@@ -40,22 +40,14 @@ Future<bool> showSpeakSyncTutorial(BuildContext context) async {
     barrierColor: const Color(0xC9000B1E),
     transitionDuration: MediaQuery.disableAnimationsOf(context)
         ? Duration.zero
-        : const Duration(milliseconds: 260),
+        : const Duration(milliseconds: 220),
     pageBuilder: (context, animation, secondaryAnimation) =>
         const _SpeakSyncTutorial(),
-    transitionBuilder: (context, animation, secondaryAnimation, child) {
-      final curved = CurvedAnimation(
-        parent: animation,
-        curve: Curves.easeOutCubic,
-      );
-      return FadeTransition(
-        opacity: curved,
-        child: ScaleTransition(
-          scale: Tween<double>(begin: .96, end: 1).animate(curved),
+    transitionBuilder: (context, animation, secondaryAnimation, child) =>
+        FadeTransition(
+          opacity: animation.drive(CurveTween(curve: Curves.easeOutCubic)),
           child: child,
         ),
-      );
-    },
   );
   return completed ?? false;
 }
@@ -150,49 +142,27 @@ class _SpeakSyncTutorialState extends State<_SpeakSyncTutorial> {
                         AnimatedSwitcher(
                           duration: reduceMotion
                               ? Duration.zero
-                              : const Duration(milliseconds: 220),
-                          transitionBuilder: (child, animation) =>
-                              FadeTransition(
-                                opacity: animation,
-                                child: SlideTransition(
-                                  position: Tween<Offset>(
-                                    begin: const Offset(.08, 0),
-                                    end: Offset.zero,
-                                  ).animate(animation),
-                                  child: child,
-                                ),
-                              ),
+                              : const Duration(milliseconds: 170),
+                          switchInCurve: Curves.easeOut,
+                          switchOutCurve: Curves.easeOut,
                           child: Column(
                             key: ValueKey(_stepIndex),
                             children: [
-                              TweenAnimationBuilder<double>(
-                                key: ValueKey('tutorial_icon_$_stepIndex'),
-                                duration: reduceMotion
-                                    ? Duration.zero
-                                    : const Duration(milliseconds: 500),
-                                curve: Curves.easeOutBack,
-                                tween: Tween(
-                                  begin: reduceMotion ? 1 : .82,
-                                  end: 1,
+                              Container(
+                                width: compact ? 82 : 98,
+                                height: compact ? 82 : 98,
+                                decoration: BoxDecoration(
+                                  color: const Color(0xFFE6F5F2),
+                                  shape: BoxShape.circle,
+                                  border: Border.all(
+                                    color: primaryBlue.withValues(alpha: .3),
+                                    width: 3,
+                                  ),
                                 ),
-                                builder: (context, scale, child) =>
-                                    Transform.scale(scale: scale, child: child),
-                                child: Container(
-                                  width: compact ? 82 : 98,
-                                  height: compact ? 82 : 98,
-                                  decoration: BoxDecoration(
-                                    color: const Color(0xFFE6F5F2),
-                                    shape: BoxShape.circle,
-                                    border: Border.all(
-                                      color: primaryBlue.withValues(alpha: .3),
-                                      width: 3,
-                                    ),
-                                  ),
-                                  child: Icon(
-                                    step.icon,
-                                    size: compact ? 40 : 48,
-                                    color: primaryBlue,
-                                  ),
+                                child: Icon(
+                                  step.icon,
+                                  size: compact ? 40 : 48,
+                                  color: primaryBlue,
                                 ),
                               ),
                               SizedBox(height: compact ? 16 : 24),

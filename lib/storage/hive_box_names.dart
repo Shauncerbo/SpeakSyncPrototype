@@ -14,6 +14,8 @@ abstract final class StorageMetadataKeys {
   static const demoDataSeeded = 'demoDataSeededV1';
   static const legacyUsersMigrated = 'legacyUsersMigratedV1';
   static const keepSignedIn = 'keepSignedInV1';
+  static String welcomePending(String userId) => 'welcomePendingV1::$userId';
+  static String preferredName(String userId) => 'preferredNameV1::$userId';
   static String privacyAcceptance(String userId) =>
       'privacyAcceptanceV1::$userId';
   static const tutorialCompletedPrefix = 'tutorialCompletedV1';

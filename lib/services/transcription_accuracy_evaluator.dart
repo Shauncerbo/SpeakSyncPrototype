@@ -64,8 +64,9 @@ abstract final class TranscriptionEvaluationNormalizer {
   static String normalizedText(String? text) => words(text).join(' ');
 
   static String _canonicalize(String token) {
-    if (token == 'kwan' || token == "ku'an") return 'kuan';
-    if (token == "mura'g") return 'murag';
+    final localized = FillerAnalysis.localizedSpellings[token] ?? token;
+    if (localized == "mura'g") return 'murag';
+    if (localized != token) return localized;
     if (RegExp(r'^um+$').hasMatch(token)) return 'um';
     if (RegExp(r'^uh+m+$').hasMatch(token)) return 'uhm';
     if (RegExp(r'^ah+$').hasMatch(token)) return 'ah';

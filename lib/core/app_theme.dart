@@ -1,16 +1,34 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
-const navy = Color(0xFF101F36);
-const primaryBlue = Color(0xFF1762D4);
-const brandTeal = Color(0xFF08998F);
+const navy = Color(0xFF142B49);
+const primaryBlue = Color(0xFF2563EB);
+const brandTeal = Color(0xFF0D9488);
+const brightTeal = Color(0xFF2DD4BF);
+const waveBlue = Color(0xFF12529B);
+const splashDepth = Color(0xFF071D38);
+const slate = Color(0xFF64748B);
 // A darker teal for text and controls on light surfaces.
 const accentTeal = Color(0xFF087B73);
-const cyanAccent = Color(0xFF43D7E8);
-const pageBackground = Color(0xFFF3F7FA);
+const cyanAccent = brightTeal;
+// Retain the camera stage's original recording contrast.
+const cameraStageNavy = Color(0xFF101F36);
+const cameraStageCyan = Color(0xFF43D7E8);
+const pageBackground = Color(0xFFF8FAFC);
 const surface = Color(0xFFFFFFFF);
 const mutedText = Color(0xFF526378);
 const surfaceBorder = Color(0xFFDCE5EE);
+const onNavySecondary = Color(0xFFD3DFEB);
+
+// Stable data encodings: never derive these from the current brand palette.
+abstract final class MetricInk {
+  static const overall = Color(0xFF101F36);
+  static const pace = Color(0xFF1762D4);
+  static const filler = Color(0xFF9A4D00);
+  static const posture = Color(0xFF087B73);
+  static const camera = Color(0xFF7840A3);
+}
+
 const successGreen = Color(0xFF16865C);
 const warningOrange = Color(0xFFDC6803);
 const errorRed = Color(0xFFD92D20);
@@ -73,7 +91,7 @@ ThemeData buildAppTheme() {
     secondary: primaryBlue,
     tertiary: accentTeal,
     surface: surface,
-    onSurface: Colors.black,
+    onSurface: navy,
     onSurfaceVariant: mutedText,
     error: errorRed,
   );
@@ -99,7 +117,7 @@ ThemeData buildAppTheme() {
     // All light-surface typography has an explicit foreground. Dark surfaces
     // retain their local white/cyan styles and button contrast colors.
     textTheme: base.textTheme
-        .apply(bodyColor: Colors.black, displayColor: Colors.black)
+        .apply(bodyColor: navy, displayColor: navy)
         .copyWith(
           headlineMedium: const TextStyle(
             fontSize: 28,
@@ -117,15 +135,12 @@ ThemeData buildAppTheme() {
           titleMedium: const TextStyle(
             fontSize: 16,
             fontWeight: FontWeight.w700,
-            color: Colors.black,
+            color: navy,
           ),
           bodySmall: UiStyle.caption,
-          bodyMedium: const TextStyle(
-            fontSize: 14,
-            height: 1.4,
-            color: Colors.black,
-          ),
-        ),
+          bodyMedium: const TextStyle(fontSize: 14, height: 1.4, color: navy),
+        )
+        .apply(fontFamily: 'Roboto'),
     appBarTheme: const AppBarTheme(
       backgroundColor: pageBackground,
       foregroundColor: navy,
@@ -156,7 +171,7 @@ ThemeData buildAppTheme() {
         minimumSize: const Size(48, 52),
         shape: buttonShape,
         textStyle: buttonText,
-        side: const BorderSide(color: surfaceBorder),
+        side: const BorderSide(color: slate),
       ),
     ),
     elevatedButtonTheme: ElevatedButtonThemeData(
@@ -181,7 +196,7 @@ ThemeData buildAppTheme() {
       filled: true,
       fillColor: surface,
       border: inputBorder(surfaceBorder),
-      enabledBorder: inputBorder(const Color(0xFFB9C7D6)),
+      enabledBorder: inputBorder(slate),
       focusedBorder: inputBorder(primaryBlue, width: 2),
       errorBorder: inputBorder(errorRed),
       focusedErrorBorder: inputBorder(errorRed, width: 2),
@@ -215,8 +230,15 @@ ThemeData buildAppTheme() {
     ),
     navigationBarTheme: NavigationBarThemeData(
       height: 72,
-      backgroundColor: Colors.white,
+      backgroundColor: surface,
       indicatorColor: const Color(0xFFDCE8FF),
+      iconTheme: WidgetStateProperty.resolveWith(
+        (states) => IconThemeData(
+          color: states.contains(WidgetState.selected)
+              ? primaryBlue
+              : mutedText,
+        ),
+      ),
       labelTextStyle: WidgetStateProperty.resolveWith(
         (states) => TextStyle(
           fontSize: 12,
@@ -229,6 +251,10 @@ ThemeData buildAppTheme() {
     ),
   );
 }
+
+// DialogRoute has its own transition, independent of the page theme.
+AnimationStyle? dialogMotion(BuildContext context) =>
+    MediaQuery.disableAnimationsOf(context) ? AnimationStyle.noAnimation : null;
 
 /// Preserve Flutter's platform-specific and predictive-back transitions when
 /// motion is allowed; omit both incoming and delegated outgoing motion when

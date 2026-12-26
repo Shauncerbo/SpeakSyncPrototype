@@ -172,6 +172,14 @@ void main() {
       await tester.ensureVisible(find.byKey(const Key('script_coverage')));
       await tester.pump();
       expect(find.text('Script Coverage: 66.7%'), findsOneWidget);
+      Rect cardBounds(Finder child) => tester.getRect(
+        find.ancestor(of: child, matching: find.byType(Card)).first,
+      );
+      final coverage = cardBounds(find.byKey(const Key('script_coverage')));
+      final omitted = cardBounds(find.text('Omitted Portions'));
+      expect(coverage.left, omitted.left);
+      expect(coverage.right, omitted.right);
+      expect(omitted.top - coverage.bottom, 10);
       expect(
         find.text('4 matched words / 6 total script words'),
         findsOneWidget,

@@ -1,8 +1,27 @@
 import 'dart:async';
 import 'dart:typed_data';
 
+import 'package:speaksync_prototype/models/practice_session.dart';
+
 import 'package:speaksync_prototype/services/groq_transcription_service.dart';
 import 'package:speaksync_prototype/services/rehearsal_audio_recorder.dart';
+
+PracticeSession reportWithoutTranscript() => PracticeSession(
+  id: 'unavailable-transcript',
+  title: 'Speech',
+  speechType: 'Impromptu',
+  languageMode: 'Mixed Language',
+  dateTime: DateTime(2026, 6, 20),
+  duration: const Duration(minutes: 1),
+  overallScore: null,
+  paceScore: null,
+  fillerScore: null,
+  postureScore: null,
+  attentionScore: null,
+  fillerCounts: const {},
+  coachingTips: const [],
+  isPrototypeData: false,
+);
 
 class SuccessfulRehearsalAudioRecorder implements RehearsalAudioRecorder {
   bool _started = false;

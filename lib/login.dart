@@ -81,10 +81,17 @@ class _LoginScreenState extends State<LoginScreen> {
     String? validationMessage;
     final email = await showDialog<String>(
       context: context,
+      animationStyle: dialogMotion(context),
       builder: (dialogContext) => StatefulBuilder(
         builder: (context, setDialogState) => AlertDialog(
           scrollable: true,
-          title: const Text('Reset password'),
+          title: const Row(
+            children: [
+              SpeakSyncLogo(size: 36, showName: false),
+              SizedBox(width: 12),
+              Expanded(child: Text('Reset password')),
+            ],
+          ),
           content: TextFormField(
             key: const Key('password_reset_email'),
             initialValue: resetEmail,

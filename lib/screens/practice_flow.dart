@@ -75,6 +75,8 @@ class _PracticeSetupScreenState extends State<PracticeSetupScreen>
   final _titleController = TextEditingController();
   final _speechContentController = TextEditingController();
   final _stepScroll = ScrollController();
+  FormFieldState<Object?>? _invalidDetail;
+  double _keyboardInset = 0;
   late final AnimationController _stepAnimation;
   int _step = 1;
   bool _openingReadiness = false;
@@ -112,6 +114,12 @@ class _PracticeSetupScreenState extends State<PracticeSetupScreen>
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
+    final inset = MediaQuery.viewInsetsOf(context).bottom;
+    if (inset != _keyboardInset) {
+      _keyboardInset = inset;
+      // Recheck visibility after the Scaffold resizes for the keyboard.
+      if (inset > 0 && _invalidDetail != null) _revealError(animate: false);
+    }
     if (_loadedPreferences) return;
     final preferences = AppStateScope.of(context, listen: false).preferences;
     _body = preferences.bodyMonitoring;
@@ -144,6 +152,7 @@ class _PracticeSetupScreenState extends State<PracticeSetupScreen>
   }
 
   void _showStep(int step) {
+    _invalidDetail = null;
     FocusScope.of(context).unfocus();
     if (_stepScroll.hasClients) _stepScroll.jumpTo(0);
     setState(() => _step = step);
@@ -184,21 +193,30 @@ class _PracticeSetupScreenState extends State<PracticeSetupScreen>
     return 'Topic title already used. Open Rehearsals and choose Practice This Topic Again.';
   }
 
+  void _revealError({required bool animate}) {
+    final target = _invalidDetail!;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted ||
+          target != _invalidDetail ||
+          !target.mounted ||
+          !target.hasError) {
+        return;
+      }
+      Scrollable.ensureVisible(
+        target.context,
+        alignment: .15,
+        curve: Curves.easeOutCubic,
+        duration: animate ? const Duration(milliseconds: 180) : Duration.zero,
+      );
+    });
+  }
+
   void _continueDetails() {
     if (_isExtractingDocument) return;
     final errors = _formKey.currentState!.validateGranularly();
     if (errors.isNotEmpty) {
-      final reduceMotion = MediaQuery.disableAnimationsOf(context);
-      WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (!mounted || _step != 1 || !errors.first.mounted) return;
-        Scrollable.ensureVisible(
-          errors.first.context,
-          alignment: .15,
-          duration: reduceMotion
-              ? Duration.zero
-              : const Duration(milliseconds: 180),
-        );
-      });
+      _invalidDetail = errors.first;
+      _revealError(animate: !MediaQuery.disableAnimationsOf(context));
       return;
     }
     _showStep(2);
@@ -313,10 +331,9 @@ class _PracticeSetupScreenState extends State<PracticeSetupScreen>
                   PracticeStepIndicator(step: _step),
                   const SizedBox(height: 24),
                   FadeTransition(
-                    opacity: Tween<double>(
-                      begin: .85,
-                      end: 1,
-                    ).animate(_stepAnimation),
+                    opacity: Tween<double>(begin: .85, end: 1)
+                        .chain(CurveTween(curve: Curves.easeOut))
+                        .animate(_stepAnimation),
                     child: _step == 1
                         ? _speechDetails(context)
                         : _monitoringPreferences(context),
@@ -368,6 +385,7 @@ class _PracticeSetupScreenState extends State<PracticeSetupScreen>
 
   Widget _speechDetails(BuildContext context) => Form(
     key: _formKey,
+    onChanged: () => _invalidDetail = null,
     child: Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
@@ -431,7 +449,7 @@ class _PracticeSetupScreenState extends State<PracticeSetupScreen>
                         ? 'The saved reference script will be used for this attempt.'
                         : 'Upload a prepared document, or type or paste the script you will rehearse below.',
                     style: const TextStyle(
-                      color: Color(0xFF617085),
+                      color: mutedText,
                       fontSize: 13,
                       height: 1.4,
                     ),
@@ -830,11 +848,9 @@ class _DeviceCheckScreenState extends State<DeviceCheckScreen> {
       _cameraCheckStatus = 'Checking...';
       _microphoneCheckStatus = 'Waiting';
     });
-    final stepDuration = AppTimingScope.of(context).deviceCheckDuration;
     final cameraResult = _enforceDeviceReadiness
         ? await _checkCameraAvailability()
         : (available: true, status: 'Ready');
-    await Future<void>.delayed(stepDuration);
     if (!mounted) return;
     setState(() {
       _cameraAvailable = cameraResult.available;
@@ -845,15 +861,13 @@ class _DeviceCheckScreenState extends State<DeviceCheckScreen> {
     final microphoneResult = _enforceDeviceReadiness
         ? await _checkMicrophoneAvailability()
         : (available: true, status: 'Ready');
-    await Future<void>.delayed(stepDuration);
     if (!mounted) return;
     setState(() {
       _microphoneAvailable = microphoneResult.available;
       _microphoneCheckStatus = microphoneResult.status;
+      _activeCheck = 2;
     });
-    setState(() => _activeCheck = 2);
     final available = await _checkInternet();
-    await Future<void>.delayed(stepDuration);
     if (!mounted) return;
     setState(() {
       _internetAvailable = available;
@@ -978,7 +992,7 @@ class _DeviceCheckScreenState extends State<DeviceCheckScreen> {
                       ? 'Review the device checks below.'
                       : 'Device check for “${setup.speechTitle}”',
                   style: const TextStyle(
-                    color: Color(0xFF617085),
+                    color: mutedText,
                     fontSize: 15,
                     height: 1.4,
                   ),
@@ -3215,7 +3229,7 @@ class _RehearsalScreenState extends State<RehearsalScreen> {
     Navigator.of(context).pushAndRemoveUntil(
       _practiceReadinessRoute(
         context,
-        (_) => AnalyzingScreen(transcriptionErrorMessage: transcriptionError),
+        (_) => ReportScreen(transcriptionErrorMessage: transcriptionError),
       ),
       (route) => route.isFirst && route != rehearsalRoute,
     );
@@ -3332,9 +3346,9 @@ class _RehearsalScreenState extends State<RehearsalScreen> {
         if (!didPop) _confirmEnd();
       },
       child: Scaffold(
-        backgroundColor: navy,
+        backgroundColor: cameraStageNavy,
         appBar: AppBar(
-          backgroundColor: navy,
+          backgroundColor: cameraStageNavy,
           foregroundColor: Colors.white,
           systemOverlayStyle: darkSystemBars,
           toolbarHeight: MediaQuery.textScalerOf(context).scale(1) > 1.3
@@ -3408,7 +3422,7 @@ class _RehearsalScreenState extends State<RehearsalScreen> {
                               '$minutes:$seconds',
                               key: const Key('rehearsal_timer'),
                               style: const TextStyle(
-                                color: cyanAccent,
+                                color: cameraStageCyan,
                                 fontSize: 21,
                                 fontWeight: FontWeight.w800,
                                 fontFeatures: [FontFeature.tabularFigures()],
@@ -3427,7 +3441,7 @@ class _RehearsalScreenState extends State<RehearsalScreen> {
             ? null
             : background(
                 Material(
-                  color: navy,
+                  color: cameraStageNavy,
                   child: SafeArea(
                     top: false,
                     child: Align(
@@ -3943,7 +3957,7 @@ class _RehearsalScreenState extends State<RehearsalScreen> {
                                       value: _countdown! / 3,
                                       strokeWidth: 7,
                                       backgroundColor: Colors.white24,
-                                      color: cyanAccent,
+                                      color: cameraStageCyan,
                                     ),
                                   ),
                                   Text(
@@ -4007,12 +4021,12 @@ class _RehearsalScreenState extends State<RehearsalScreen> {
                             if (MediaQuery.disableAnimationsOf(context))
                               const Icon(
                                 Icons.hourglass_top_rounded,
-                                color: cyanAccent,
+                                color: cameraStageCyan,
                                 size: 36,
                               )
                             else
                               const CircularProgressIndicator(
-                                color: cyanAccent,
+                                color: cameraStageCyan,
                               ),
                             const SizedBox(height: 20),
                             Semantics(
@@ -4612,114 +4626,6 @@ String transcriptionRecoveryMessage(TranscriptionException error) {
   return '${error.message} $guidance before starting a new rehearsal.';
 }
 
-class AnalyzingScreen extends StatefulWidget {
-  const AnalyzingScreen({super.key, this.transcriptionErrorMessage});
-
-  final String? transcriptionErrorMessage;
-
-  @override
-  State<AnalyzingScreen> createState() => _AnalyzingScreenState();
-}
-
-class _AnalyzingScreenState extends State<AnalyzingScreen> {
-  Timer? _timer;
-
-  @override
-  void didChangeDependencies() {
-    super.didChangeDependencies();
-    _timer ??= Timer(AppTimingScope.of(context).analysisDuration, () {
-      if (!mounted) return;
-      Navigator.of(context).pushReplacement(
-        _practiceReadinessRoute(
-          context,
-          (_) => ReportScreen(
-            transcriptionErrorMessage: widget.transcriptionErrorMessage,
-          ),
-        ),
-      );
-    });
-  }
-
-  @override
-  void dispose() {
-    _timer?.cancel();
-    super.dispose();
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    return PopScope(
-      canPop: false,
-      child: Scaffold(
-        body: SafeArea(
-          child: ScrollableCenter(
-            child: PageFrame(
-              child: Column(
-                mainAxisAlignment: MainAxisAlignment.center,
-                children: [
-                  Container(
-                    width: 118,
-                    height: 118,
-                    decoration: BoxDecoration(
-                      color: primaryBlue.withValues(alpha: .08),
-                      shape: BoxShape.circle,
-                    ),
-                    padding: const EdgeInsets.all(30),
-                    child: const Icon(
-                      Icons.summarize_outlined,
-                      size: 48,
-                      color: primaryBlue,
-                    ),
-                  ),
-                  const SizedBox(height: 34),
-                  const Text(
-                    'Preparing your performance report...',
-                    textAlign: TextAlign.center,
-                    style: TextStyle(
-                      color: navy,
-                      fontSize: 25,
-                      fontWeight: FontWeight.w900,
-                    ),
-                  ),
-                  const SizedBox(height: 12),
-                  const Text(
-                    'Rehearsal complete. Opening your report with the available measurements.',
-                    textAlign: TextAlign.center,
-                    style: TextStyle(
-                      color: Color(0xFF617085),
-                      fontSize: 15,
-                      height: 1.5,
-                    ),
-                  ),
-                  const SizedBox(height: 24),
-                  if (widget.transcriptionErrorMessage != null) ...[
-                    InfoBanner(
-                      icon: Icons.warning_amber_rounded,
-                      title: 'Transcript unavailable',
-                      message: widget.transcriptionErrorMessage!,
-                      color: warningOrange,
-                    ),
-                    const SizedBox(height: 20),
-                  ],
-                  const Text(
-                    'PREPARING RESULTS',
-                    style: TextStyle(
-                      color: accentTeal,
-                      fontSize: 11,
-                      letterSpacing: 1.3,
-                      fontWeight: FontWeight.w800,
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          ),
-        ),
-      ),
-    );
-  }
-}
-
 class ReportScreen extends StatefulWidget {
   const ReportScreen({super.key, this.transcriptionErrorMessage});
   final String? transcriptionErrorMessage;
@@ -4740,6 +4646,7 @@ class _ReportScreenState extends State<ReportScreen> {
       _leaveDialogOpen = true;
       final confirmed = await showDialog<bool>(
         context: context,
+        animationStyle: dialogMotion(context),
         builder: (context) => AlertDialog(
           scrollable: true,
           title: const Text('Leave without saving?'),
@@ -4957,7 +4864,7 @@ class _ReportScreenState extends State<ReportScreen> {
                                   ? 'No listed filler words were found in the transcript.'
                                   : 'Filler detection requires a transcript.',
                               style: const TextStyle(
-                                color: Color(0xFF617085),
+                                color: mutedText,
                                 height: 1.45,
                               ),
                             )
@@ -4998,7 +4905,7 @@ class _ReportScreenState extends State<ReportScreen> {
                                                 ? '1 time'
                                                 : '${entry.value} times',
                                             style: const TextStyle(
-                                              color: Color(0xFF617085),
+                                              color: mutedText,
                                             ),
                                           ),
                                         ],

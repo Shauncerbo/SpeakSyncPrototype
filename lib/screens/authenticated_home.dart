@@ -7,6 +7,7 @@ import '../state/app_state.dart';
 import '../widgets/common_widgets.dart';
 import 'email_verification_screen.dart';
 import 'main_shell.dart';
+import 'preferred_name.dart';
 
 class AuthenticatedHome extends StatefulWidget {
   const AuthenticatedHome({super.key});
@@ -122,6 +123,10 @@ class _AuthenticatedHomeState extends State<AuthenticatedHome> {
               ),
             ),
           );
+        }
+        final state = AppStateScope.of(context);
+        if (state.activeUserId == user.uid && state.shouldShowWelcome) {
+          return PreferredNameScreen(key: ValueKey(user.uid), owner: user.uid);
         }
         return const MainShell();
       },

@@ -39,9 +39,15 @@ void main() {
         ),
       ),
     );
-    expect(_renderedColor(tester, 'Page text'), Colors.black);
-    expect(_renderedColor(tester, 'Card text'), Colors.black);
-    expect(_renderedColor(tester, 'List title'), Colors.black);
+    for (final label in ['Page text', 'Card text', 'List title']) {
+      final ink = _renderedColor(tester, label);
+      expect(ink, navy);
+      final background = label == 'Page text' ? pageBackground : surface;
+      expect(
+        (background.computeLuminance() + .05) / (ink!.computeLuminance() + .05),
+        greaterThanOrEqualTo(7),
+      );
+    }
     final subtitle = _renderedColor(tester, 'List subtitle');
     expect(subtitle, isNotNull);
     expect(subtitle!.computeLuminance(), lessThan(.25));

@@ -197,7 +197,7 @@ void main() {
       await tester.tap(find.byKey(const Key('check_email_verification')));
       await tester.pumpAndSettle();
 
-      expect(find.text('Hello, New!'), findsOneWidget);
+      expect(find.text('Welcome to SpeakSync!'), findsOneWidget);
       expect(state.activeUserId, 'new-user');
       expect(auth.reloadCalls, 2);
     },
@@ -316,7 +316,7 @@ void main() {
       await tester.pump();
       await tester.pumpAndSettle();
 
-      expect(find.text('Hello, Returning!'), findsOneWidget);
+      expect(find.text('Welcome to SpeakSync!'), findsOneWidget);
       expect(find.byType(LoginScreen), findsNothing);
       expect(find.text('Localized Speech Feedback'), findsNothing);
       expect(state.activeUserId, 'returning-user');

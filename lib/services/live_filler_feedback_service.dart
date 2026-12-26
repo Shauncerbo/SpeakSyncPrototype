@@ -100,9 +100,12 @@ class LiveFillerFeedbackService {
     String? path;
     try {
       // Old overlap audio alone must not trigger another live result.
-      if (TranscriptionAudioEvidence(chunk.pcm).isSilent(
-        start: chunk.overlap.inMicroseconds / Duration.microsecondsPerSecond,
-      )) {
+      final evidence = await TranscriptionAudioEvidence.scan(chunk.pcm);
+      if (_stopped ||
+          evidence.isSilent(
+            start:
+                chunk.overlap.inMicroseconds / Duration.microsecondsPerSecond,
+          )) {
         return;
       }
       final directory = await _temporaryDirectory();

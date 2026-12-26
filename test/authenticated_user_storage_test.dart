@@ -126,6 +126,80 @@ void main() {
     expect(state.sessions, isEmpty);
   });
 
+  test(
+    'welcome and name survive restart, switching, skip and removal per UID',
+    () async {
+      final repository = HiveRepository();
+      await repository.initializeStorage(storagePath: storageDirectory.path);
+      var state = AppState(repository: repository, useDemoData: false);
+      Future<void> login(String id) => state.activateAuthenticatedUser(
+        userId: id,
+        email: '$id@example.com',
+        displayName: 'Student Tester',
+      );
+      await login('alpha');
+      expect(state.shouldShowWelcome, isTrue);
+      state.clearAuthenticatedUser();
+      await login('alpha');
+      expect(state.shouldShowWelcome, isTrue);
+      await expectLater(
+        state.savePreferredName('alpha', 'A' * 31),
+        throwsA(isA<StorageException>()),
+      );
+      await state.savePreferredName('alpha', '  Kai  ');
+      expect(state.shouldShowWelcome, isFalse);
+      expect(state.shouldShowFirstLoginTutorial, isTrue);
+      state.clearAuthenticatedUser();
+      expect(state.preferredName, isNull);
+      await login('beta');
+      expect(state.shouldShowWelcome, isTrue);
+      expect(state.preferredName, isNull);
+      await expectLater(
+        state.savePreferredName('alpha', 'Wrong owner'),
+        throwsA(isA<StorageException>()),
+      );
+      await state.savePreferredName('beta', '');
+      await Hive.close();
+      final reopened = HiveRepository();
+      await reopened.initializeStorage(storagePath: storageDirectory.path);
+      state = AppState(repository: reopened, useDemoData: false);
+      await login('beta');
+      expect(state.shouldShowWelcome, isFalse);
+      expect(state.preferredName, isNull);
+      await login('alpha');
+      expect(state.shouldShowWelcome, isFalse);
+      expect(state.preferredName, 'Kai');
+      expect(state.currentUserProfile?.firstName, 'Student');
+      await state.savePreferredName('alpha', '   ');
+      await login('alpha');
+      expect(state.preferredName, isNull);
+      expect(state.shouldShowWelcome, isFalse);
+    },
+  );
+
+  test(
+    'pre-update profile without welcome metadata bypasses welcome',
+    () async {
+      final repository = HiveRepository();
+      await repository.initializeStorage(storagePath: storageDirectory.path);
+      final state = AppState(repository: repository, useDemoData: false);
+      await state.activateAuthenticatedUser(
+        userId: 'legacy',
+        email: 'legacy@example.com',
+      );
+      await Hive.box<dynamic>(
+        HiveBoxNames.applicationMetadata,
+      ).delete(StorageMetadataKeys.welcomePending('legacy'));
+      state.clearAuthenticatedUser();
+      await state.activateAuthenticatedUser(
+        userId: 'legacy',
+        email: 'legacy@example.com',
+      );
+      expect(state.shouldShowWelcome, isFalse);
+      expect(state.shouldShowFirstLoginTutorial, isTrue);
+    },
+  );
+
   test('tutorial completion is persisted separately for each UID', () async {
     var repository = HiveRepository();
     await repository.initializeStorage(storagePath: storageDirectory.path);

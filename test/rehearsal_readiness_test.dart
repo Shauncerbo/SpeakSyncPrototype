@@ -240,8 +240,6 @@ void main() {
           themeMode: ThemeMode.light,
           builder: (context, child) => AppTimingScope(
             splashDuration: Duration.zero,
-            analysisDuration: const Duration(seconds: 10),
-            deviceCheckDuration: Duration.zero,
             internetConnectivity: _Online(),
             child: AnnotatedRegion<SystemUiOverlayStyle>(
               value: lightSystemBars,
@@ -774,10 +772,13 @@ void main() {
       await tester.ensureVisible(find.byKey(const Key('ready_rehearsal')));
       await tester.tap(find.byKey(const Key('ready_rehearsal')));
       await tester.pump();
-      for (var i = 0; i < 3; i++) {
+      for (var i = 0; i < 2; i++) {
         expect(recorder.starts, 0);
         await tester.pump(const Duration(seconds: 1));
       }
+      await tester.pump(const Duration(milliseconds: 999));
+      expect(recorder.starts, 0);
+      await tester.pump(const Duration(milliseconds: 1));
       await tester.pump();
       expect(recorder.starts, 1);
       expect(find.text('01:00'), findsOneWidget);
@@ -937,9 +938,15 @@ void main() {
       await tester.pump();
       await tester.pump();
       expect(state.currentReport, isNotNull);
+      // Only flush frames: no clock advancement for a second analysis screen.
+      expect(find.byType(ReportScreen), findsOneWidget);
       await tester.pump(const Duration(milliseconds: 600));
       await tester.pump();
       expect(find.byKey(const Key('transcribing_rehearsal')), findsNothing);
+      expect(find.byType(RehearsalScreen, skipOffstage: false), findsNothing);
+      await tester.pump(const Duration(seconds: 3));
+      expect(find.byType(ReportScreen, skipOffstage: false), findsOneWidget);
+      expect(recorder.stops, 1);
       await tester.pumpWidget(const SizedBox());
       await tester.pump();
     },

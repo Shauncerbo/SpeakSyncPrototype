@@ -73,8 +73,6 @@ void main() {
         appState: state,
         authService: auth,
         splashDuration: Duration.zero,
-        analysisDuration: Duration.zero,
-        deviceCheckDuration: Duration.zero,
         internetConnectivity: connectivity,
         enforceDeviceReadiness: false,
         rehearsalAudioRecorderFactory: SuccessfulRehearsalAudioRecorder.new,
@@ -181,18 +179,19 @@ void main() {
       ),
     );
 
-    expect(find.text('SpeakSync'), findsOneWidget);
-    expect(
-      find.text('Practice your speech. Improve your delivery.'),
-      findsOneWidget,
-    );
-    expect(find.byType(CircularProgressIndicator), findsOneWidget);
-    await tester.pump(const Duration(milliseconds: 2500));
+    expect(find.text('SpeakSync', findRichText: true), findsOneWidget);
+    expect(find.text('Practice. Improve. Speak.'), findsOneWidget);
+    expect(find.byType(CircularProgressIndicator), findsNothing);
+    await tester.pump(const Duration(milliseconds: 2999));
+    expect(find.byKey(const Key('splash_waves')), findsOneWidget);
     expect(find.byKey(const Key('splash_waveform')), findsOneWidget);
     expect(find.byKey(const Key('onboarding_skip')), findsNothing);
-    await tester.pump(const Duration(milliseconds: 500));
+    await tester.pump(const Duration(milliseconds: 1));
+    await tester.pump();
+    expect(find.byKey(const Key('onboarding_skip')), findsOneWidget);
     await tester.pumpAndSettle();
     expect(find.byKey(const Key('onboarding_skip')), findsOneWidget);
+    expect(find.byKey(const Key('splash_waveform')), findsNothing);
   });
 
   testWidgets('2. Get Started opens main app', (tester) async {
@@ -230,7 +229,7 @@ void main() {
     await tester.tap(find.text('Sign In'));
     await tester.pumpAndSettle();
 
-    expect(find.text('Hello, Test!'), findsOneWidget);
+    expect(find.text('Welcome to SpeakSync!'), findsOneWidget);
   });
 
   testWidgets('3. Start Practice opens setup', (tester) async {
@@ -823,6 +822,21 @@ void main() {
     await tester.pump();
 
     expect(state.preferences.liveFeedback, isFalse);
+    for (var i = 0; i < 3; i++) {
+      await tester.tap(find.byKey(const Key('settings_live_feedback')));
+      await tester.pump(const Duration(milliseconds: 60));
+    }
+    await tester.pumpAndSettle();
+    expect(state.preferences.liveFeedback, isTrue);
+    expect(
+      tester.widget<SnackBar>(find.byType(SnackBar)).duration,
+      const Duration(milliseconds: 2500),
+    );
+    await tester.pump(const Duration(seconds: 2));
+    expect(find.byType(SnackBar), findsOneWidget);
+    await tester.pump(const Duration(milliseconds: 550));
+    await tester.pumpAndSettle();
+    expect(find.byType(SnackBar), findsNothing);
   });
 
   testWidgets('Transcription errors remain visible with Live Feedback OFF', (
@@ -833,25 +847,27 @@ void main() {
     await state.updatePreferences(
       state.preferences.copyWith(liveFeedback: false),
     );
+    state.setCurrentReport(reportWithoutTranscript());
     await tester.pumpWidget(
       AppStateScope(
         notifier: state,
-        child: AppTimingScope(
-          splashDuration: Duration.zero,
-          deviceCheckDuration: Duration.zero,
-          internetConnectivity: _FakeInternetConnectivity(true),
-          analysisDuration: const Duration(days: 1),
-          child: const MaterialApp(
-            home: AnalyzingScreen(
-              transcriptionErrorMessage:
-                  'Groq could not transcribe this recording.',
-            ),
+        child: const MaterialApp(
+          home: ReportScreen(
+            transcriptionErrorMessage:
+                'Groq could not transcribe this recording.',
           ),
         ),
       ),
     );
     await tester.pump();
-    expect(find.text('Transcript unavailable'), findsOneWidget);
+    final banner = find.byKey(const Key('report_transcription_error'));
+    expect(
+      find.descendant(
+        of: banner,
+        matching: find.text('Transcript unavailable'),
+      ),
+      findsOneWidget,
+    );
     expect(
       find.text('Groq could not transcribe this recording.'),
       findsOneWidget,

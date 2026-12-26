@@ -63,7 +63,7 @@ void main() {
       audioRecorder: SuccessfulRehearsalAudioRecorder(),
       liveTranscriptionService: StubGroqTranscriptionService(),
     ),
-    'analyzing': () => const AnalyzingScreen(
+    'report without transcript': () => const ReportScreen(
       transcriptionErrorMessage:
           'Transcript unavailable. Check your internet connection and try again.',
     ),
@@ -83,7 +83,12 @@ void main() {
                 ? Size(device.value.height, device.value.width)
                 : device.value;
             addTearDown(tester.view.reset);
-            final state = AppState()..setCurrentReport(initialSessions().first);
+            final state = AppState()
+              ..setCurrentReport(
+                screen.key == 'report without transcript'
+                    ? reportWithoutTranscript()
+                    : initialSessions().first,
+              );
             state.setCurrentSetup(
               const PracticeSettings(
                 speechTitle:
@@ -109,8 +114,6 @@ void main() {
                 notifier: state,
                 child: AppTimingScope(
                   splashDuration: const Duration(days: 1),
-                  analysisDuration: const Duration(days: 1),
-                  deviceCheckDuration: Duration.zero,
                   internetConnectivity: _Online(),
                   enforceDeviceReadiness: false,
                   child: MaterialApp(

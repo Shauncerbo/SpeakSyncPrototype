@@ -294,11 +294,11 @@ class _CombinedPerformanceTrendState extends State<CombinedPerformanceTrend> {
 }
 
 const _seriesColors = {
-  TopicScoreMetric.overall: navy,
-  TopicScoreMetric.pace: primaryBlue,
-  TopicScoreMetric.fillers: Color(0xFF9A4D00),
-  TopicScoreMetric.posture: accentTeal,
-  TopicScoreMetric.camera: Color(0xFF7840A3),
+  TopicScoreMetric.overall: MetricInk.overall,
+  TopicScoreMetric.pace: MetricInk.pace,
+  TopicScoreMetric.fillers: MetricInk.filler,
+  TopicScoreMetric.posture: MetricInk.posture,
+  TopicScoreMetric.camera: MetricInk.camera,
 };
 
 class _SeriesLegend extends StatelessWidget {
@@ -636,13 +636,13 @@ class _CombinedPainter extends CustomPainter {
             ),
             const Radius.circular(7),
           ),
-          Paint()..color = primaryBlue.withValues(alpha: .09 * emphasis),
+          Paint()..color = MetricInk.pace.withValues(alpha: .09 * emphasis),
         );
         canvas.drawLine(
           Offset(selectedX, 0),
           Offset(selectedX, size.height),
           Paint()
-            ..color = primaryBlue.withValues(alpha: .78 * emphasis)
+            ..color = MetricInk.pace.withValues(alpha: .78 * emphasis)
             ..strokeWidth = 1.8,
         );
       }

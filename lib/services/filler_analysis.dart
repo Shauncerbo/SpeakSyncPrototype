@@ -2,6 +2,17 @@
 class FillerAnalysis {
   FillerAnalysis._(this.hasTranscript, this.offsets, this.duration);
 
+  // Whole-word spellings shared by the rehearsal and accuracy evaluator.
+  static const localizedSpellings = {
+    'kwan': 'kuan',
+    "ku'an": 'kuan',
+    'kuwan': 'kuan',
+    'murag': "mura'g",
+    'morag': "mura'g",
+    "mora'g": "mura'g",
+    'btaw': 'bitaw',
+  };
+
   factory FillerAnalysis.fromTranscript(String? transcript, Duration duration) {
     final normalized = normalizeTranscript(transcript);
     final tokens = RegExp(
@@ -10,7 +21,8 @@ class FillerAnalysis {
     ).allMatches(normalized).toList();
     final offsets = <String, List<int>>{};
     for (var index = 0; index < tokens.length; index++) {
-      final token = tokens[index].group(0)!;
+      final raw = tokens[index].group(0)!;
+      final token = localizedSpellings[raw] ?? raw;
       String? filler;
       if (RegExp(r'^um+$').hasMatch(token)) {
         filler = 'um';
@@ -18,17 +30,16 @@ class FillerAnalysis {
         filler = 'uhm';
       } else if (RegExp(r'^ah+$').hasMatch(token)) {
         filler = 'ah';
-      } else if (token == 'kwan' || token == "ku'an") {
-        filler = 'kuan';
-      } else if (token == 'murag' || token == "mura'g") {
-        filler = "mura'g";
       } else if (const {
         'ano',
         'parang',
         'kasi',
+        'bale',
+        'kumbaga',
         'kuan',
         'kanang',
         'bitaw',
+        "mura'g",
       }.contains(token)) {
         filler = token;
       }

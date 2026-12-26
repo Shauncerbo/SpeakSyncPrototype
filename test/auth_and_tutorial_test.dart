@@ -6,6 +6,34 @@ import 'package:speaksync_prototype/screens/settings_screens.dart';
 import 'package:speaksync_prototype/state/app_state.dart';
 
 void main() {
+  testWidgets(
+    'saved data dialog opens and closes immediately with reduced motion',
+    (tester) async {
+      await tester.pumpWidget(
+        AppStateScope(
+          notifier: AppState(),
+          child: MaterialApp(
+            builder: (context, child) => MediaQuery(
+              data: MediaQuery.of(context).copyWith(disableAnimations: true),
+              child: child!,
+            ),
+            home: const Scaffold(body: SettingsScreen()),
+          ),
+        ),
+      );
+      await tester.ensureVisible(find.text('Saved rehearsal data'));
+      await tester.tap(find.text('Saved rehearsal data'));
+      await tester.pump();
+      final dialog = find.byType(AlertDialog);
+      final route = ModalRoute.of(tester.element(dialog))!;
+      expect(route.animation!.value, 1);
+      await tester.tap(find.text('Got it'));
+      await tester.pump();
+      await tester.pump();
+      expect(dialog, findsNothing);
+    },
+  );
+
   test(
     'email validation accepts normal addresses and rejects malformed input',
     () {
@@ -16,6 +44,59 @@ void main() {
       expect(AuthService.isValidEmail('@example.com'), isFalse);
     },
   );
+
+  for (final reduce in [true, false]) {
+    testWidgets(
+      'tutorial responds during rapid Next, Back and Skip (reduced: $reduce)',
+      (tester) async {
+        await tester.pumpWidget(
+          AppStateScope(
+            notifier: AppState(),
+            child: MaterialApp(
+              builder: (context, child) => MediaQuery(
+                data: MediaQuery.of(
+                  context,
+                ).copyWith(disableAnimations: reduce),
+                child: child!,
+              ),
+              home: const Scaffold(body: SettingsScreen()),
+            ),
+          ),
+        );
+        await tester.ensureVisible(find.text('Help and Instructions'));
+        await tester.tap(find.text('Help and Instructions'));
+        await tester.pumpAndSettle();
+        await tester.tap(find.byKey(const Key('open_speaksync_tutorial')));
+        await tester.pumpAndSettle();
+        final tutorial = find.byKey(const Key('speaksync_tutorial'));
+        final content = find.descendant(
+          of: tutorial,
+          matching: find.byType(AnimatedSwitcher),
+        );
+        expect(
+          tester.widget<AnimatedSwitcher>(content.first).duration,
+          reduce ? Duration.zero : const Duration(milliseconds: 170),
+        );
+        await tester.tap(find.byKey(const Key('tutorial_next')));
+        await tester.pump();
+        expect(find.text('2 of 4'), findsOneWidget);
+        expect(
+          find.descendant(of: tutorial, matching: find.byType(SlideTransition)),
+          findsNothing,
+        );
+        expect(
+          find.descendant(of: tutorial, matching: find.byType(ScaleTransition)),
+          findsNothing,
+        );
+        await tester.tap(find.byKey(const Key('tutorial_back')));
+        await tester.pump();
+        expect(find.text('1 of 4'), findsOneWidget);
+        await tester.tap(find.byKey(const Key('dismiss_speaksync_tutorial')));
+        await tester.pumpAndSettle();
+        expect(tutorial, findsNothing);
+      },
+    );
+  }
 
   testWidgets('registration uses the Email Address label', (tester) async {
     await tester.pumpWidget(const MaterialApp(home: RegisterScreen()));

@@ -13,6 +13,7 @@ Future<void> showPrivacyPolicy(
   bool registration = false,
 }) => showDialog<void>(
   context: context,
+  animationStyle: dialogMotion(context),
   builder: (dialogContext) => AlertDialog(
     scrollable: true,
     title: Row(

@@ -24,8 +24,6 @@ Widget harness(
   notifier: state,
   child: AppTimingScope(
     splashDuration: Duration.zero,
-    analysisDuration: Duration.zero,
-    deviceCheckDuration: Duration.zero,
     internetConnectivity: _Online(),
     enforceDeviceReadiness: false,
     child: MaterialApp(
@@ -58,6 +56,36 @@ Future<void> choose(WidgetTester tester, String key, String value) async {
 }
 
 void main() {
+  testWidgets(
+    'validation reveals the invalid title and follows keyboard resize',
+    (tester) async {
+      tester.view.physicalSize = const Size(360, 640);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      await tester.pumpWidget(
+        harness(AppState(), screen: const PracticeSetupScreen()),
+      );
+      final title = find.byKey(const Key('speech_title'));
+      await tester.showKeyboard(title);
+      tester.view.viewInsets = const FakeViewPadding(bottom: 130);
+      await tester.pump();
+      final next = find.byKey(const Key('setup_details_continue'));
+      await tester.ensureVisible(next);
+      await tester.pumpAndSettle();
+      await tester.tap(next);
+      await tester.pump();
+      final error = find.text('Please enter a speech title.');
+      expect(error, findsOneWidget);
+      expect(tester.testTextInput.isVisible, isTrue);
+      await tester.pump(const Duration(milliseconds: 60));
+      tester.view.viewInsets = const FakeViewPadding(bottom: 260);
+      await tester.pumpAndSettle();
+      expect(tester.getBottomLeft(error).dy, lessThan(380));
+      expect(tester.getTopLeft(title).dy, greaterThanOrEqualTo(kToolbarHeight));
+      expect(tester.testTextInput.isVisible, isTrue);
+    },
+  );
+
   testWidgets(
     'new topic rejects duplicate titles across spelling case and speech type',
     (tester) async {

@@ -7,9 +7,14 @@ simulated live transcript lines are not used for detection.
 
 The matcher lowercases text, treats punctuation as word boundaries, and matches
 whole tokens. It counts `um`, `uhm`, `ah`, `ano`, `parang`, `kasi`, `kuan`,
-`kanang`, `bitaw`, and `mura'g` separately. Repeated-ending forms such as `umm`,
+`bale`, `kumbaga`, `kanang`, `bitaw`, and `mura'g` separately. Repeated-ending forms such as `umm`,
 `uhmm`, and `ahhh` are grouped with their base forms; `kwan` maps to `kuan`;
 `murag` and curly-apostrophe `mura’g` map to `mura'g`.
+
+Live and final detection also group `kuwan` with `kuan`, `btaw` with `bitaw`,
+and `morag` and `mora'g` with `mura'g`. The matcher counts occurrences, not
+intent: these expressions can have ordinary meanings in context. It does not
+count `okay` or `sige`.
 
 Frequency = total occurrences / actual session duration in minutes.
 Fractional rates use continuous bands without rounding before classification:

@@ -178,7 +178,6 @@ class _MainShellState extends State<MainShell>
             animationDuration: MediaQuery.disableAnimationsOf(context)
                 ? Duration.zero
                 : const Duration(milliseconds: 180),
-            indicatorColor: primaryBlue.withValues(alpha: .12),
             onDestinationSelected: _select,
             destinations: const [
               NavigationDestination(

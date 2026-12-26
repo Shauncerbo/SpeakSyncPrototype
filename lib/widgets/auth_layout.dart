@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../core/app_theme.dart';
+import 'brand_waves.dart';
 import 'common_widgets.dart';
 
 /// Shared, keyboard-safe authentication layout. Authentication stays in the
@@ -17,22 +18,34 @@ class AuthLayout extends StatelessWidget {
     child: Scaffold(
       backgroundColor: pageBackground,
       appBar: appBar,
-      body: SafeArea(
-        child: LayoutBuilder(
-          builder: (context, constraints) => SingleChildScrollView(
-            keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
-            child: ConstrainedBox(
-              constraints: BoxConstraints(minHeight: constraints.maxHeight),
-              child: Center(
-                child: PageFrame(
-                  maxWidth: 480,
-                  padding: const EdgeInsets.fromLTRB(20, 18, 20, 24),
-                  child: child,
+      body: Stack(
+        children: [
+          const Positioned(
+            left: 0,
+            right: 0,
+            bottom: 0,
+            height: 96,
+            child: BrandWaves(subtle: true),
+          ),
+          SafeArea(
+            child: LayoutBuilder(
+              builder: (context, constraints) => SingleChildScrollView(
+                keyboardDismissBehavior:
+                    ScrollViewKeyboardDismissBehavior.onDrag,
+                child: ConstrainedBox(
+                  constraints: BoxConstraints(minHeight: constraints.maxHeight),
+                  child: Center(
+                    child: PageFrame(
+                      maxWidth: 480,
+                      padding: const EdgeInsets.fromLTRB(20, 18, 20, 24),
+                      child: child,
+                    ),
+                  ),
                 ),
               ),
             ),
           ),
-        ),
+        ],
       ),
     ),
   );

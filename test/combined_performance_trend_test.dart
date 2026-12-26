@@ -185,7 +185,8 @@ void main() {
         ]),
       );
       await press(tester, 'combined_only_overall');
-      expect(_paintedSeries(tester), {(navy.toARGB32(), 4.0)});
+      // Pin pre-branding colors independently of the navigation/theme tokens.
+      expect(_paintedSeries(tester), {(0xFF101F36, 4.0)});
       await press(tester, 'combined_older');
       expect(_plot, paintsExactlyCountTimes(#drawLine, 6));
       expect(find.text('Attempts 1–3 of 9'), findsOneWidget);
@@ -195,7 +196,7 @@ void main() {
       expect(_score(tester, TopicScoreMetric.overall), 'Unavailable');
       expect(_score(tester, TopicScoreMetric.pace), '100.00 / 100');
       await press(tester, 'combined_newer');
-      expect(_paintedSeries(tester), {(navy.toARGB32(), 4.0)});
+      expect(_paintedSeries(tester), {(0xFF101F36, 4.0)});
       expect(_score(tester, TopicScoreMetric.overall), '89.00 / 100');
     },
   );
@@ -212,10 +213,10 @@ void main() {
     // Five horizontal grid lines, the selection guide and all five series.
     expect(_plot, paintsExactlyCountTimes(#drawLine, 11));
     expect(_paintedSeries(tester), {
-      (navy.toARGB32(), 4.0),
-      (primaryBlue.toARGB32(), 2.0),
+      (0xFF101F36, 4.0),
+      (0xFF1762D4, 2.0),
       (0xFF9A4D00, 2.0),
-      (accentTeal.toARGB32(), 2.0),
+      (0xFF087B73, 2.0),
       (0xFF7840A3, 2.0),
     });
     for (final metric in TopicScoreMetric.values) {
@@ -369,10 +370,10 @@ void main() {
       await _makeVisible(tester, _plot);
       expect(Theme.of(tester.element(_plot)).brightness, Brightness.light);
       expect(_paintedSeries(tester), {
-        (navy.toARGB32(), 4.0),
-        (primaryBlue.toARGB32(), 2.0),
+        (0xFF101F36, 4.0),
+        (0xFF1762D4, 2.0),
         (0xFF9A4D00, 2.0),
-        (accentTeal.toARGB32(), 2.0),
+        (0xFF087B73, 2.0),
         (0xFF7840A3, 2.0),
       });
       await _makeVisible(tester, _selector);

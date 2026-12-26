@@ -17,6 +17,8 @@ class TopicProgressAnalytics extends StatefulWidget {
 
 class _TopicProgressAnalyticsState extends State<TopicProgressAnalytics> {
   TopicScoreMetric _metric = TopicScoreMetric.overall;
+  // A rapid return to a metric can overlap its still-fading outgoing card.
+  Key _metricCardKey = UniqueKey();
   bool _showAll = false;
   late TopicScoreTrends _trends;
 
@@ -158,6 +160,9 @@ class _TopicProgressAnalyticsState extends State<TopicProgressAnalytics> {
                                 fontWeight: FontWeight.w700,
                               ),
                               onSelected: (_) => setState(() {
+                                if (_metric != metric) {
+                                  _metricCardKey = UniqueKey();
+                                }
                                 _metric = metric;
                                 _showAll = false;
                               }),
@@ -178,7 +183,7 @@ class _TopicProgressAnalyticsState extends State<TopicProgressAnalytics> {
               ? Duration.zero
               : const Duration(milliseconds: 140),
           child: Card(
-            key: ValueKey(_metric),
+            key: _metricCardKey,
             child: Padding(
               padding: UiStyle.cardPadding,
               child: Column(
@@ -342,7 +347,7 @@ class _ScoreBar extends StatelessWidget {
                 minHeight: 9,
                 borderRadius: BorderRadius.circular(6),
                 backgroundColor: surfaceBorder,
-                color: primaryBlue,
+                color: MetricInk.pace,
               ),
             ],
           ],

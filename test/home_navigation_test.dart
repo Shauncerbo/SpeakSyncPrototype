@@ -26,6 +26,43 @@ Widget harness(
 );
 
 void main() {
+  testWidgets(
+    'rapid tab changes keep the rehearsal segment and scroll position',
+    (tester) async {
+      tester.view.physicalSize = const Size(380, 640);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      await tester.pumpWidget(harness(AppState()));
+      await tester.tap(find.text('Rehearsals'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('All Attempts'));
+      await tester.pumpAndSettle();
+      final list = find.byKey(const PageStorageKey('rehearsals_scroll'));
+      final scroll = find
+          .descendant(of: list, matching: find.byType(Scrollable))
+          .first;
+      final position = tester.state<ScrollableState>(scroll).position;
+      position.jumpTo(80);
+      await tester.pumpAndSettle();
+      final before = position.pixels;
+      expect(before, greaterThan(0));
+      for (final tab in [
+        'Settings',
+        'Progress',
+        'Home',
+        'Progress',
+        'Rehearsals',
+      ]) {
+        await tester.tap(find.text(tab));
+        await tester.pump(const Duration(milliseconds: 30));
+      }
+      await tester.pumpAndSettle();
+      expect(tester.state<ScrollableState>(scroll).position.pixels, before);
+      expect(find.byType(SavedRehearsalTile), findsWidgets);
+      expect(tester.takeException(), isNull);
+    },
+  );
+
   testWidgets('four tabs, one practice action, no placeholder notification', (
     tester,
   ) async {

@@ -18,57 +18,73 @@ class SpeakSyncLogo extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final foreground = light ? Colors.white : navy;
+    final mark = Image.asset(
+      light
+          ? 'assets/branding/speaksync_symbol.png'
+          : 'assets/branding/speaksync_logo.png',
+      fit: BoxFit.contain,
+      filterQuality: FilterQuality.medium,
+      // Share one decoded thumbnail across light headers.
+      cacheWidth: light ? null : 436,
+      excludeFromSemantics: true,
+    );
     return Semantics(
       label: 'SpeakSync logo',
+      image: true,
+      excludeSemantics: true,
       child: Row(
         mainAxisSize: MainAxisSize.min,
         children: [
-          Container(
+          SizedBox(
             width: size,
-            height: size,
-            decoration: BoxDecoration(
-              borderRadius: BorderRadius.circular(size * .28),
-              gradient: const LinearGradient(
-                begin: Alignment.topLeft,
-                end: Alignment.bottomRight,
-                colors: [primaryBlue, brandTeal],
-              ),
-              boxShadow: [
-                BoxShadow(
-                  color: primaryBlue.withValues(alpha: .12),
-                  blurRadius: 10,
-                  offset: const Offset(0, 4),
-                ),
-              ],
-            ),
-            child: Icon(
-              Icons.record_voice_over_rounded,
-              color: Colors.white,
-              size: size * .55,
-            ),
+            height: light ? size * 606 / 684 : size,
+            // Trim only the transparent margin of the original tile.
+            child: light
+                ? mark
+                : ClipRect(child: Transform.scale(scale: 1.24, child: mark)),
           ),
           if (showName) ...[
-            const SizedBox(width: 12),
+            const SizedBox(width: 10),
             Flexible(
-              child: FittedBox(
-                fit: BoxFit.scaleDown,
-                child: Text(
-                  'SpeakSync',
-                  style: TextStyle(
-                    color: foreground,
-                    fontSize: size * .38,
-                    fontWeight: FontWeight.w800,
-                    letterSpacing: -.6,
-                  ),
-                ),
-              ),
+              child: SpeakSyncWordmark(size: size * .46, light: light),
             ),
           ],
         ],
       ),
     );
   }
+}
+
+class SpeakSyncWordmark extends StatelessWidget {
+  const SpeakSyncWordmark({super.key, required this.size, this.light = false});
+
+  final double size;
+  final bool light;
+
+  @override
+  Widget build(BuildContext context) => FittedBox(
+    fit: BoxFit.scaleDown,
+    child: Text.rich(
+      TextSpan(
+        text: 'Speak',
+        children: [
+          TextSpan(
+            text: 'Sync',
+            style: TextStyle(color: light ? brightTeal : accentTeal),
+          ),
+        ],
+      ),
+      semanticsLabel: 'SpeakSync',
+      maxLines: 1,
+      style: TextStyle(
+        color: light ? surface : navy,
+        fontSize: size,
+        fontWeight: FontWeight.w900,
+        letterSpacing: -size * .032,
+        height: 1.1,
+      ),
+    ),
+  );
 }
 
 class PageFrame extends StatelessWidget {
@@ -399,7 +415,7 @@ class ScriptComparisonSummary extends StatelessWidget {
             child: Padding(
               padding: UiStyle.cardPadding,
               child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
                   Text(
                     'Script Coverage: ${result.coverage!.toStringAsFixed(1)}%',
@@ -419,6 +435,7 @@ class ScriptComparisonSummary extends StatelessWidget {
               ),
             ),
           ),
+          const SizedBox(height: 10),
           if (!hasDifferences)
             const InfoBanner(
               icon: Icons.check_circle_outline_rounded,
